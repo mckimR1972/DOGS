@@ -57,6 +57,9 @@ fun PrototypeApp(
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
     onInvite: (() -> Unit)? = null,
     onManageGroup: (() -> Unit)? = null,
+    onAddTodo: (() -> Unit)? = null,
+    onEditTodo: ((String) -> Unit)? = null,
+    onManageTodos: (() -> Unit)? = null,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -138,7 +141,7 @@ fun PrototypeApp(
         },
         floatingActionButton = {
             when {
-                tab == 1 && isLeader -> ExtendedFloatingActionButton(onClick = { if (!cloudBusy) addTask = true },
+                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo() else addTask = true } },
                     icon = { Icon(DogsIcons.Plus, null) }, text = { Text("할 일 추가", style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                 tab == 2 && albumContent == null -> ExtendedFloatingActionButton(onClick = {
@@ -162,7 +165,9 @@ fun PrototypeApp(
                     0 -> HomeTab(wide, state, tasks, photos, demo, nowMinutes, zone, isLate, petName, toggleTask, cloudGroup != null,
                         selectedPet, careHistoryContent, recentPhotosContent, controller,
                         onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
-                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent)
+                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent,
+                        onEditTodo = onEditTodo?.takeIf { isLeader && !cloudBusy },
+                        onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy)
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
                             Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
@@ -318,16 +323,19 @@ private fun TodoTab(
     wide: Boolean, tasks: List<CareTask>, isLeader: Boolean, cloud: Boolean, isLate: (CareTask) -> Boolean,
     petName: (String) -> String?, toggleTask: (String) -> Unit, selectedPet: String,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
+    onEditTodo: ((String) -> Unit)?, onManageTodos: (() -> Unit)?, busy: Boolean,
 ) {
     val list: @Composable ColumnScope.() -> Unit = {
         Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
+        onManageTodos?.let { TextLink("일정 관리", it, enabled = !busy, trailing = DogsIcons.ChevronRight) }
         if (!isLeader) Banner(attention = false, icon = DogsIcons.Info) {
             Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 준비 중이에요.", style = MaterialTheme.typography.bodyMedium,
                 color = DogsTheme.colors.onDoneContainer)
         }
         if (tasks.isEmpty()) EmptyState("등록된 할 일이 없어요",
-            if (isLeader) "할 일 추가 버튼으로 매일 하는 돌봄을 만들어 보세요." else "그룹장이 할 일을 만들면 여기에 보여요.")
+            if (isLeader && onManageTodos != null) "할 일 추가 버튼으로 반복할 돌봄을 만들어 보세요. 오늘 일정이 없는 날에도 일정 관리에서 전체 일정을 볼 수 있어요."
+            else if (isLeader) "할 일 추가 버튼으로 매일 하는 돌봄을 만들어 보세요." else "그룹장이 할 일을 만들면 여기에 보여요.")
         val remaining = if (careHistoryContent != null) tasks.filterNot { it.done } else tasks
         val parts = listOf(
             Triple("아침", "6시부터 11시", remaining.filter { parseMinutes(it.time)?.let { m -> m < 11 * 60 } ?: false }),
@@ -348,7 +356,8 @@ private fun TodoTab(
                     TaskRowItem(task.time, task.title, listOfNotNull(petName(task.petId), note).joinToString(", "),
                         task.done, isLate(task), { toggleTask(task.id) },
                         doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
-                        toggleTag = "task-${task.id}")
+                        toggleTag = "task-${task.id}", enabled = !busy,
+                        onEdit = onEditTodo?.let { edit -> { edit(task.id) } }, editTag = "edit-task-${task.id}")
                 }
             }
         }

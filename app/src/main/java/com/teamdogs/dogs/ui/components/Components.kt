@@ -303,7 +303,7 @@ fun DoneBadge(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: Boolean, onToggle: () -> Unit,
                 modifier: Modifier = Modifier, dogId: String? = null, dogName: String? = null, doneText: String? = null,
-                toggleTag: String? = null, enabled: Boolean = true) {
+                toggleTag: String? = null, enabled: Boolean = true, onEdit: (() -> Unit)? = null, editTag: String? = null) {
     val c = DogsTheme.colors
     Row(modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -318,6 +318,11 @@ fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: 
                 if (dogId != null && dogName != null) DogAvatar(dogName, dogId, 20.dp, ring = MaterialTheme.colorScheme.background)
                 Text(meta, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (late && !done) c.attention else c.textTertiary)
+            }
+        }
+        onEdit?.let { edit ->
+            IconButton(onClick = edit, enabled = enabled, modifier = if (editTag != null) Modifier.testTag(editTag) else Modifier) {
+                Icon(DogsIcons.Edit, "$title 수정", tint = c.textTertiary)
             }
         }
         val tagged = if (toggleTag != null) Modifier.testTag(toggleTag) else Modifier

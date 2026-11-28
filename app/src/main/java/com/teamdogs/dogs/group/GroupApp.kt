@@ -58,15 +58,6 @@ class GroupViewModel(private val repository: GroupRepository) : ViewModel() {
     }
     fun refresh() = run { repository.load() }
     fun create(state: CareState) = run { repository.saveSetup(state) }
-    fun add(title: String, time: String, petId: String): Boolean {
-        val snapshot = mutable.value.snapshot ?: return false
-        if (mutable.value.busy || snapshot.group.leader_id != snapshot.user.id || title.isBlank() ||
-            !validOptionalTime(time.trim())) return false
-        val todo = Todo(UUID.randomUUID().toString(), snapshot.group.id, petId.ifBlank { null }, title.trim(),
-            RepeatRule(), time.trim(), snapshot.user.id)
-        run { repository.saveTodo(todo); repository.load() }
-        return true
-    }
     fun toggle(id: String) {
         val snapshot = mutable.value.snapshot ?: return
         val completed = snapshot.logs.none { it.todo_id == id }
@@ -165,10 +156,22 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
                 CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(),
-                    if (log == null) todo.note else "${snapshot.memberName(log.done_by)} · 완료 기록됨", log != null)
+                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(" · ") else "${snapshot.memberName(log.done_by)} · 완료 기록됨", log != null)
             }, photos = localPhotos.filter { photo -> snapshot.dogs.any { it.id == photo.petId } }, day = snapshot.day))
     }
     val photoModel = rememberPhotoModel(account.uid, snapshot.group.id)
+    val todoModel = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            TodoEditorViewModel(FirestoreGroupRepository(account)) as T
+    })[TodoEditorViewModel::class.java] }
+    val todoUi by todoModel.state.collectAsStateWithLifecycle()
+    var todoTarget by remember(snapshot.group.id) { mutableStateOf<TodoEditorTarget?>(null) }
+    var showTodos by remember(snapshot.group.id) { mutableStateOf(false) }
+    val canManageTodos = snapshot.group.leader_id == account.uid
+    fun openTodo(todo: Todo, isNew: Boolean) {
+        if (!canManageTodos || todoUi.saving) return
+        todoModel.resetError(); showTodos = false; todoTarget = TodoEditorTarget(todo, isNew)
+    }
     var editingDog by remember { mutableStateOf<Dog?>(null) }
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
@@ -176,7 +179,11 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         ui.error?.let { Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
-            onExit, controller, cloudGroup = snapshot, onToggleTask = model::toggle, onCreateTask = model::add,
+            onExit, controller, cloudGroup = snapshot, onToggleTask = model::toggle,
+            onAddTodo = { openTodo(Todo(id = UUID.randomUUID().toString(), group_id = snapshot.group.id,
+                dog_id = snapshot.dogs.firstOrNull()?.id, created_by = account.uid), true) },
+            onEditTodo = { id -> snapshot.todos.find { it.id == id }?.let { openTodo(it, false) } },
+            onManageTodos = { showTodos = true },
             onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy,
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
@@ -185,6 +192,14 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             careHistoryContent = { selected, compact ->
                 CareHistorySection(account, snapshot, selected, compact, model::refresh)
             })
+    }
+    if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
+        onEdit = { openTodo(it, false) }, onDismiss = { showTodos = false })
+    todoTarget?.takeIf { canManageTodos }?.let { target ->
+        TodoEditorDialog(target.todo, target.isNew, snapshot.dogs, todoUi,
+            onDismiss = { if (!todoUi.saving) todoTarget = null },
+            onSave = { draft -> todoModel.save(snapshot, draft, target.isNew) { todoTarget = null; model.refresh() } },
+            onDelete = { todoModel.delete(snapshot, target.todo) { todoTarget = null; model.refresh() } })
     }
     if (showInvite && snapshot.group.leader_id == account.uid) GroupInviteDialog(inviteUi,
         { invites.manage(snapshot.group.id, it) }, { showInvite = false })

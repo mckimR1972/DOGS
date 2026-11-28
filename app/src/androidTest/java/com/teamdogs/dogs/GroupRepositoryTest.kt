@@ -161,6 +161,39 @@ class GroupRepositoryTest {
         val second=repo.saveSetup(seed());assertNotEquals(first.group.id,second.group.id)
         assertEquals(1,second.dogs.size)
     }
+    @Test fun editRepeatThenDeletePreservesCompletedHistoryAndCannotResurrect() = runBlocking {
+        val (_,_,repo)=client();val group=repo.saveSetup(seed());val old=group.todos.single()
+        repo.setCompleted(group.group.id,old.id,group.day,true)
+        val changed=old.copy(title="수정된 산책",dog_id=null,due_at="",repeat_rule=RepeatRule("weekly",listOf(1,3,7)))
+        repo.updateTodo(changed)
+        assertEquals(changed,repo.load()!!.todos.single())
+        assertEquals(old.title,repo.careHistory(group.group.id,group.day,group.group.timezone).single().title)
+        repo.deleteTodo(group.group.id,old.id)
+        assertTrue(repo.load()!!.todos.isEmpty())
+        val history=repo.careHistory(group.group.id,group.day,group.group.timezone).single()
+        assertEquals(old.title,history.title);assertEquals(old.dog_id,history.dogId)
+        assertTrue(runCatching { repo.updateTodo(changed) }.isFailure)
+        assertTrue(repo.load()!!.todos.isEmpty())
+        repo.setCompleted(group.group.id,old.id,group.day,false)
+        assertTrue(repo.careHistory(group.group.id,group.day,group.group.timezone).isEmpty())
+    }
+    @Test fun onlyCurrentLeaderCanEditAndDeleteAfterTransfer() = runBlocking {
+        val (owner,db,repo)=client();val group=repo.saveSetup(seed());val old=group.todos.single()
+        val functions=com.google.firebase.functions.FirebaseFunctions.getInstance(db.app,"asia-northeast3")
+        val invite=FirebaseGroupInviteRepository(functions).manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        val (member,memberDb,memberRepo)=client()
+        val memberInvites=FirebaseGroupInviteRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(memberDb.app,"asia-northeast3"))
+        memberInvites.join(invite.code,memberInvites.preview(invite.code),"가족",UUID.randomUUID().toString())
+        val changed=old.copy(title="요일별 산책",repeat_rule=RepeatRule("weekly",listOf(2,4)))
+        assertTrue(runCatching { memberRepo.updateTodo(changed) }.isFailure)
+        assertTrue(runCatching { memberRepo.deleteTodo(group.group.id,old.id) }.isFailure)
+        FirebaseGroupMembershipRepository(functions).change(group.group.id,"transfer",member.uid,false,UUID.randomUUID().toString())
+        memberRepo.updateTodo(changed)
+        assertEquals(owner.uid,memberRepo.load()!!.todos.single().created_by)
+        assertTrue(runCatching { repo.updateTodo(old) }.isFailure)
+        assertTrue(runCatching { repo.deleteTodo(group.group.id,old.id) }.isFailure)
+        memberRepo.deleteTodo(group.group.id,old.id);assertTrue(memberRepo.load()!!.todos.isEmpty())
+    }
     @Test fun outsiderCannotReadOrReplaceMembership() = runBlocking {
         val (_,_,repo)=client(); val g=repo.saveSetup(seed()); val (other,db,_)=client()
         assertTrue(runCatching { Tasks.await(db.document("groups/${g.group.id}").get(Source.SERVER),10,TimeUnit.SECONDS) }.isFailure)

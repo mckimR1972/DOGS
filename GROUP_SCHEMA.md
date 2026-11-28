@@ -82,7 +82,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 
 - Google·이메일 로그인은 Firebase Authentication을 사용한다. 이메일 가입자는 인증을 완료한 뒤 그룹 초기 설정을 진행한다. 실제 로그인 경로는 GroupApp → GroupViewModel(StateFlow) → GroupRepository다.
 - 초기 설정은 실제 1인 그룹과 반려견/초기 ToDo를 생성한다.
-- 홈/할 일 탭의 추가·완료는 서버 저장이다. 그룹 공통 ToDo 추가도 가능하다. 수정·삭제 API와 요일별 반복 모델은 있으나 해당 편집 UI는 후속 작업이다.
+- 홈/할 일 탭의 추가·완료는 서버 저장이다. 그룹 공통 ToDo 추가도 가능하다. 그룹장용 수정·삭제 및 매일/요일별 반복 편집 UI를 제공한다.
 - 그룹 탭의 반려견 이름·견종·생일·체중 수정은 서버 저장이다. 사용자 프로필 수정 API는 있지만 전용 편집 화면은 후속 작업이다.
 - 변경 제안 작성, 요청 전송/응답, 알림 조회/읽음의 Repository 메서드를 제공한다. 관련 UI·승인 Functions·FCM 트리거는 미구현이다.
 - 데이터 조회는 서버 기준이며 새로고침/앱 복귀 시 반영된다. 실시간 snapshot listener·페이지 분할·오프라인 쓰기 UX는 아직 구현하지 않았다.
@@ -92,7 +92,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 
 ## 돌봄 기록 화면
 
-할 일 탭은 미완료 할 일과 돌봄 기록을 구분한다. 예정 시간은 선택 사항이며, 반복 규칙은 기존 daily/weekly 모델을 유지한다. 추가 화면에서는 매일 반복된다는 점을 안내한다.
+할 일 탭은 미완료 할 일과 돌봄 기록을 구분한다. 예정 시간은 선택 사항이며, 반복 규칙은 기존 daily/weekly 모델을 유지한다. 추가·수정 화면은 매일 또는 요일 선택을 제공한다. weekly의 weekdays는 월요일=1부터 일요일=7까지 중복 없이 한 개 이상 선택하며 daily는 빈 배열이다. 일정 관리에서는 오늘 해당하지 않거나 완료한 일정도 편집한다.
 돌봄 기록은 todoLogs의 완료 이벤트와 careRecords의 직접 기록을 합쳐 실제 done_at 최신순으로 표시한다. 그룹 시간대의 하루 범위로 조회하며 날짜 이동을 지원한다. 직접 기록을 남겨도 Todo가 생성되거나 다음 날 반복되지 않는다.
 완료 시각과 예정 시간은 다르다. 완료 체크는 서버 현재 시각, 직접 기록은 입력한 실제 시각을 저장한다. 기존 문서 이전은 필요 없으며 기존 완료 기록도 읽는다. 기존 로그에 스냅샷이 없으면 현재 Todo 정보로 표시하고, Todo도 없으면 ‘완료한 돌봄’으로 표시한다.
 
@@ -112,3 +112,6 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 - groups/{gid}/formerMembers/{uid}: user_id, display_name, left_at. 현재 그룹 멤버만 읽고 서버만 쓴다. 데이터 접근 권한은 여전히 members 문서 존재로 판단한다.
 - groupOperations/{uid}_{operationId}: actor_id, group_id, action, target_uid, close_if_last, result, created_at. 서버 전용 완료 영수증이며 동일 요청 재실행을 막는다.
 - 앱 프로필/할 일 수정은 이 소속·권한 필드를 변경할 수 없다. 다른 멤버가 있는 그룹장은 탈퇴 전 위임해야 한다.
+
+- 일정 수정은 updateTodo의 부분 update로 처리해 삭제된 일정을 다시 생성하지 않고 최초 created_by를 유지한다. 기존 메모도 편집 과정에서 유지한다.
+- 반복 규칙과 시간 변경은 현재 일정부터 반영한다. 완료 당시 제목·반려견·완료자·시각을 가진 todoLogs는 수정·삭제하지 않는다. 일정 삭제 후에도 과거 기록을 조회하거나 기존 권한으로 완료 취소할 수 있다.

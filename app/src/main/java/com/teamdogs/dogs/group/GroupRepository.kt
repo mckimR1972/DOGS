@@ -9,7 +9,13 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-interface GroupRepository {
+interface TodoRepository {
+    suspend fun saveTodo(todo: Todo)
+    suspend fun updateTodo(todo: Todo)
+    suspend fun deleteTodo(groupId: String, todoId: String)
+}
+
+interface GroupRepository : TodoRepository {
     suspend fun load(): GroupSnapshot?
     suspend fun saveSetup(state: CareState): GroupSnapshot
     suspend fun updateUser(user: User)
@@ -19,8 +25,6 @@ interface GroupRepository {
     suspend fun notifications(): List<Notification>
     suspend fun markNotificationRead(id: String)
     suspend fun saveDog(dog: Dog)
-    suspend fun saveTodo(todo: Todo)
-    suspend fun deleteTodo(groupId: String, todoId: String)
     suspend fun careHistory(groupId: String, day: String, timezone: String): List<CareHistoryItem>
     suspend fun saveCareRecord(record: CareRecord)
     suspend fun deleteCareRecord(groupId: String, id: String)
@@ -103,13 +107,17 @@ class FirestoreGroupRepository(private val account: SignedInUser,
     }
 
     override suspend fun saveTodo(todo: Todo) {
-        require(todo.title.isNotBlank() && todo.title.length <= 100)
-        require(validOptionalTime(todo.due_at))
-        require(todo.repeat_rule.frequency in listOf("daily", "weekly"))
-        require(todo.repeat_rule.weekdays.distinct().size == todo.repeat_rule.weekdays.size)
-        require(todo.repeat_rule.weekdays.all { it in 1..7 })
-        require(if (todo.repeat_rule.frequency == "daily") todo.repeat_rule.weekdays.isEmpty() else todo.repeat_rule.weekdays.isNotEmpty())
+        require(validTodoInput(todo))
         groupRef(todo.group_id).collection("todos").document(todo.id).set(todo).awaitGroup()
+    }
+
+    override suspend fun updateTodo(todo: Todo) {
+        require(validTodoInput(todo))
+        // Update cannot recreate an already-deleted schedule or overwrite its original creator.
+        groupRef(todo.group_id).collection("todos").document(todo.id).update(mapOf(
+            "title" to todo.title, "due_at" to todo.due_at, "dog_id" to todo.dog_id,
+            "repeat_rule" to mapOf("frequency" to todo.repeat_rule.frequency, "weekdays" to todo.repeat_rule.weekdays),
+            "note" to todo.note)).awaitGroup()
     }
 
     override suspend fun deleteTodo(groupId: String, todoId: String) {
