@@ -23,6 +23,10 @@ service cloud.firestore {
     function optionalDog(gid, id) {
       return id == null || (id is string && existsAfter(/databases/$(database)/documents/groups/$(gid)/dogs/$(id)));
     }
+    match /groupInvites/{id} { allow read, write: if false; }
+    match /inviteCodeIndex/{id} { allow read, write: if false; }
+    match /groupOperations/{id} { allow read, write: if false; }
+    match /groupRateLimits/{id} { allow read, write: if false; }
     match /users/{uid} {
       function validUser() {
         let d = request.resource.data;
@@ -33,7 +37,10 @@ service cloud.firestore {
           && (d.active_group_id == null || (d.active_group_id is string && memberAfter(d.active_group_id)));
       }
       allow get: if signedIn() && request.auth.uid == uid;
-      allow create, update: if signedIn() && request.auth.uid == uid && validUser();
+      allow create: if signedIn() && request.auth.uid == uid && validUser()
+        && request.resource.data.active_group_id == null;
+      allow update: if signedIn() && request.auth.uid == uid && validUser()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','profile_img']);
       allow list, delete: if false;
       match /notifications/{nid} {
         // Trusted server will create notifications. Client may only mark its own notification read.
@@ -53,23 +60,15 @@ service cloud.firestore {
           && d.invite_code == null && d.timezone == 'Asia/Seoul' && d.created_at is timestamp;
       }
       allow read: if member(gid);
-      allow create: if signedIn() && validGroup() && request.resource.data.leader_id == request.auth.uid
-        && request.resource.data.created_at == request.time
-        && getAfter(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid)).data.role == 'leader'
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.active_group_id == gid;
+      allow create: if false; // createCareGroup owns atomic group + membership creation.
       allow update: if leader(gid) && validGroup()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
       // Invitations, leadership transfer and group deletion require a trusted workflow, not arbitrary client writes.
       allow delete: if false;
+      match /formerMembers/{uid} { allow read: if member(gid); allow write: if false; }
       match /members/{uid} {
         allow read: if member(gid);
-        allow create: if signedIn() && request.auth.uid == uid
-          && !exists(/databases/$(database)/documents/groups/$(gid))
-          && getAfter(/databases/$(database)/documents/groups/$(gid)).data.leader_id == uid
-          && request.resource.data.keys().hasOnly(['group_id','user_id','role','joined_at'])
-          && request.resource.data.keys().hasAll(['group_id','user_id','role','joined_at'])
-          && request.resource.data.group_id == gid && request.resource.data.user_id == uid
-          && request.resource.data.role == 'leader' && request.resource.data.joined_at == request.time;
+        allow create: if false; // Memberships are written only by trusted callables.
         allow update, delete: if false;
       }
       match /dogs/{did} {

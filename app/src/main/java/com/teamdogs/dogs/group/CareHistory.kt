@@ -98,7 +98,7 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
                     Text(item.title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                     Text(item.performedAt.toDate().toInstant().atZone(ZoneId.of(snapshot.group.timezone)).format(DateTimeFormatter.ofPattern("HH:mm")),style=MaterialTheme.typography.labelMedium)
                 }
-                val actor=if(item.actor==account.uid) snapshot.user.name else "구성원 ${item.actor.take(6)}"
+                val actor=snapshot.memberName(item.actor)
                 val dog=snapshot.dogs.find{it.id==item.dogId}?.name ?: if(item.dogId==null)"공통" else "반려견"
                 Text("$dog · $actor",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(!compact && (item.actor==account.uid || snapshot.group.leader_id==account.uid))

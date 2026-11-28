@@ -20,3 +20,11 @@
 실행·검증 절차는 [FIRESTORE_SETUP.md](FIRESTORE_SETUP.md)를 참고한다.
 
 - 예정 시간 `due_at`은 빈 문자열(시간 미정)을 허용한다. `careRecords`는 멤버가 직접 남긴 완료 사건이며 반복 Todo를 만들지 않는다. 화면은 기존 `todoLogs`와 이를 합쳐 돌봄 기록으로 표시한다. 직접 기록은 본인만 작성하고 작성자/그룹장만 삭제한다.
+
+- 한 사람당 한 그룹. createCareGroup/joinCareGroup만 users.active_group_id와 members를 변경한다. 프로필 수정은 name/profile_img만 갱신한다.
+- 초대 관리 callable은 현재 그룹장만 호출 가능하다. 그룹 문서의 invite_code는 null 유지, 별도 서버 전용 groupInvites/inviteCodeIndex 사용.
+- 그룹 멤버의 표시용 이름은 members.display_name 사용. 개인정보가 있는 users 컬렉션을 가족에게 공개하지 않는다.
+- FCM은 미구현이며 위임·탈퇴는 changeGroupMembership으로 처리한다. 상세 API는 GROUP_INVITES.md 참고.
+
+- 마지막 그룹장 탈퇴는 확인 후 그룹 종료(접근 차단, 서버 데이터 보관). 활성 가족 그룹의 탈퇴는 기록·사진을 유지한다. 데이터 이동/종료 그룹 복원/영구 삭제 UI는 제공하지 않는다.
+- 위임/탈퇴/종료는 groupOperations 영수증으로 재시도를 처리한다. 재가입 후 과거 탈퇴 요청으로 멤버십을 제거하지 않는다. formerMembers는 표시용 이력일 뿐 권한 근거가 아니다.

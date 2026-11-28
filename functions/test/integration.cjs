@@ -54,9 +54,13 @@ await member.call('deletePhoto',data('dogged'));ok('uploader can delete own phot
 await member.call('preparePhotoUpload',data('broken'));await uploadBytes(ref(member.st,path('broken','upload')),Buffer.from('not an image'),{contentType:'image/jpeg'});
 await denied(member.call('completePhotoUpload',data('broken')),'server validates actual image bytes');
 await member.call('deletePhoto',data('broken'));ok('incomplete upload cancel cleans staging');
-await member.call('preparePhotoUpload',data('left'));await db.doc(`${base}/members/${member.uid}`).delete();
+await member.call('preparePhotoUpload',data('retained'));await uploadBytes(ref(member.st,path('retained','upload')),image,{contentType:'image/jpeg'});await member.call('completePhotoUpload',data('retained'));
+await member.call('preparePhotoUpload',data('left'));
+await db.doc(`users/${member.uid}`).set({active_group_id:gid,name:'사진 테스트 멤버'});
+await member.call('changeGroupMembership',{groupId:gid,action:'leave',operationId:'photo-leave-test',closeIfLast:false});
+await denied(getBytes(ref(member.st,path('retained','image'))),'departed user cannot download group photo');
 await denied(member.call('completePhotoUpload',data('left')),'former member cannot complete');await denied(member.call('deletePhoto',data('left')),'former uploader cannot delete');
-await leader.call('deletePhoto',data('left'));
+await leader.call('deletePhoto',data('left'));assert.ok((await getBytes(ref(leader.st,path('retained','image')))).byteLength>0);ok('remaining family retains departed upload');await leader.call('deletePhoto',data('retained'));
 await leader.call('preparePhotoUpload',data('wrongmime'));
 await denied(uploadBytes(ref(leader.st,path('wrongmime','upload')),image,{contentType:'text/plain'}),'wrong MIME rejected');
 await denied(uploadBytes(ref(leader.st,path('wrongmime','upload')),new Uint8Array(5*1024*1024+1),{contentType:'image/jpeg'}),'oversized image rejected');

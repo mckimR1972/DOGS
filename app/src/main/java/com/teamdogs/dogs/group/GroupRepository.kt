@@ -2,6 +2,7 @@ package com.teamdogs.dogs.group
 
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.*
+import com.google.firebase.functions.FirebaseFunctions
 import com.teamdogs.dogs.auth.SignedInUser
 import com.teamdogs.dogs.prototype.*
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -27,7 +28,8 @@ interface GroupRepository {
 }
 
 class FirestoreGroupRepository(private val account: SignedInUser,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) : GroupRepository {
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(db.app, "asia-northeast3")) : GroupRepository {
     private val userRef get() = db.document("users/${account.uid}")
     private fun groupRef(id: String) = db.document("groups/$id")
 
@@ -48,55 +50,24 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         check(members.any { it.user_id == account.uid }) { "그룹에 속해 있지 않아요." }
         val dogs = ref.collection("dogs").get(Source.SERVER).awaitGroup().toObjects(Dog::class.java)
         val todos = ref.collection("todos").get(Source.SERVER).awaitGroup().toObjects(Todo::class.java)
+        val formerMembers = ref.collection("formerMembers").get(Source.SERVER).awaitGroup().toObjects(FormerGroupMember::class.java)
         val day = group.today()
         val logs = ref.collection("todoLogs").whereEqualTo("occurrence_day", day).get(Source.SERVER).awaitGroup().toObjects(TodoLog::class.java)
-        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day)
+        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day, formerMembers)
     }
 
     override suspend fun saveSetup(state: CareState): GroupSnapshot {
         validateGroupSetup(state)
-        val gid = stableId("first-group:${account.uid}")
-        val ref = groupRef(gid)
-        val dogIds = state.pets.associate { it.id to stableId("$gid:dog:${it.id}") }
-        val resultGid = try { db.runTransaction { tx ->
-            val old = tx.get(userRef)
-            // Concurrent creation/retry must never recreate dogs/todos or overwrite newer group data.
-            if (old.exists()) {
-                val existing = old.toObject(User::class.java) ?: error("사용자 정보 오류")
-                check(existing.schema_version == 2L)
-                existing.active_group_id ?: error("그룹 가입 절차가 필요해요.")
-            } else {
-                tx.set(userRef, User(account.uid, account.email, state.nickname, "", gid))
-                tx.set(ref, mapOf("id" to gid, "name" to state.groupName, "leader_id" to account.uid,
-                    "invite_code" to null, "timezone" to "Asia/Seoul", "created_at" to FieldValue.serverTimestamp()))
-                tx.set(ref.collection("members").document(account.uid), mapOf("group_id" to gid,
-                    "user_id" to account.uid, "role" to "leader", "joined_at" to FieldValue.serverTimestamp()))
-                state.pets.forEach { pet ->
-                    val id = dogIds.getValue(pet.id)
-                    tx.set(ref.collection("dogs").document(id), Dog(id, gid, pet.name))
-                }
-                state.tasks.forEach { task ->
-                    val id = stableId("$gid:todo:${task.id}")
-                    tx.set(ref.collection("todos").document(id), Todo(id, gid, dogIds.getValue(task.petId), task.title,
-                        RepeatRule(), task.time, account.uid, task.note))
-                }
-                gid
-            }
-        }.awaitGroup() } catch (error: FirebaseFirestoreException) {
-            // Rules can reject a stale create before the SDK retries a racing transaction.
-            // Accept only a confirmed bootstrap by the same account, never weaken the rules.
-            if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
-            val existing = userRef.get(Source.SERVER).awaitGroup().toObject(User::class.java)
-            if (existing?.schema_version != 2L || existing.active_group_id != gid) throw error
-            gid
-        }
-        val user = userRef.get(Source.SERVER).awaitGroup().toObject(User::class.java) ?: error("저장 확인 실패")
-        return readGroup(user, resultGid)
+        val data = mapOf("name" to state.nickname, "groupName" to state.groupName,
+            "pets" to state.pets.map { mapOf("id" to it.id, "name" to it.name) },
+            "tasks" to state.tasks.map { mapOf("id" to it.id, "petId" to it.petId, "title" to it.title, "time" to it.time, "note" to it.note) })
+        functions.getHttpsCallable("createCareGroup").call(data).awaitGroup()
+        return load() ?: error("그룹 저장 후 다시 확인해 주세요.")
     }
 
     override suspend fun updateUser(user: User) {
         require(user.id == account.uid && user.name.isNotBlank() && user.name.length <= 20)
-        userRef.set(user).awaitGroup()
+        userRef.update(mapOf("name" to user.name, "profile_img" to user.profile_img)).awaitGroup()
     }
     override suspend fun submitChange(groupId: String, request: ChangeRequest) {
         require(request.proposer_id == account.uid && request.status == "pending" && request.payload.isNotEmpty())

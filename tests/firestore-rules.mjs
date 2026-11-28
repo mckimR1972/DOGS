@@ -24,7 +24,8 @@ const gid=`g-${a.localId}`, base=`groups/${gid}`;
 const dog={id:'dog-a',group_id:gid,name:'초코',breed:'',birth:null,weight:null,photo:''};
 const todo={id:'todo-a',group_id:gid,dog_id:dog.id,title:'급여',repeat_rule:{frequency:'daily',weekdays:[]},due_at:'07:30',created_by:a.localId,note:''};
 const profile={id:a.localId,email:'',name:'보호자',profile_img:'',active_group_id:gid,schema_version:2};
-ok(await commit(a.idToken,[write(`users/${a.localId}`,profile),write(base,{id:gid,name:'우리집',leader_id:a.localId,invite_code:null,timezone:'Asia/Seoul'},['created_at']),write(`${base}/members/${a.localId}`,{group_id:gid,user_id:a.localId,role:'leader'},['joined_at']),write(`${base}/dogs/${dog.id}`,dog),write(`${base}/todos/${todo.id}`,todo)]),'atomic owner/group/dog/todo bootstrap');
+denied(await commit(a.idToken,[write(`users/${a.localId}`,profile),write(base,{id:gid,name:'우리집',leader_id:a.localId,invite_code:null,timezone:'Asia/Seoul'},['created_at']),write(`${base}/members/${a.localId}`,{group_id:gid,user_id:a.localId,role:'leader'},['joined_at']),write(`${base}/dogs/${dog.id}`,dog),write(`${base}/todos/${todo.id}`,todo)]),'direct client group bootstrap blocked');
+ok(await commit('owner',[write(`users/${a.localId}`,profile),write(base,{id:gid,name:'우리집',leader_id:a.localId,invite_code:null,timezone:'Asia/Seoul'},['created_at']),write(`${base}/members/${a.localId}`,{group_id:gid,user_id:a.localId,role:'leader'},['joined_at']),write(`${base}/dogs/${dog.id}`,dog),write(`${base}/todos/${todo.id}`,todo)]),'seed trusted server-created group');
 ok(await req('/'+base,a.idToken),'owner reads group');
 denied(await req('/'+base,c.idToken),'outsider cannot read group');
 denied(await req('/'+base,null),'signed-out cannot read group');
@@ -81,4 +82,11 @@ ok(await commit('owner',[{delete:`${root}/${base}/members/${b.localId}`}]),'remo
 denied(await req('/'+base,b.idToken),'departed member immediately loses group access');
 denied(await req(`/users/${a.localId}/settings/onboarding`,a.idToken),'unlisted settings path cannot be read');
 denied(await commit(a.idToken,[write(`users/${a.localId}/settings/onboarding`,{nickname:'x'})]),'unlisted settings path cannot be written');
+denied(await commit(a.idToken,[write(`users/${a.localId}`,{...profile,active_group_id:null})]),'cannot clear membership pointer');
+denied(await commit(a.idToken,[write(`users/${a.localId}`,{...profile,email:'forged@example.com'})]),'cannot rewrite identity fields');
+ok(await commit(a.idToken,[write(`users/${a.localId}`,{...profile,name:'새 이름'})]),'own profile name remains editable');
+for(const path of [`groupInvites/${gid}`,'inviteCodeIndex/hash',`groupRateLimits/${a.localId}_lookup`]) {
+  denied(await req('/'+path,a.idToken),'server-only collection unreadable '+path.split('/')[0]);
+  denied(await commit(a.idToken,[write(path,{code:'ABCDEFGH'})]),'server-only collection unwritable '+path.split('/')[0]);
+}
 console.log(`Passed ${n} rules assertions; local demo project only.`);

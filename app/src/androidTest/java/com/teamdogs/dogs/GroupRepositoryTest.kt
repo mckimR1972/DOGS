@@ -25,12 +25,13 @@ class GroupRepositoryTest {
     private fun client(): Triple<SignedInUser, FirebaseFirestore, FirestoreGroupRepository> {
         val app = FirebaseApp.initializeApp(InstrumentationRegistry.getInstrumentation().targetContext,
             FirebaseOptions.Builder().setProjectId("demo-dogs-onboarding").setApplicationId("1:1234567890:android:dogs")
-                .setApiKey("fake-api-key").build(), "group-test-${UUID.randomUUID()}")
+                .setApiKey("A".repeat(39)).build(), "group-test-${UUID.randomUUID()}")
         apps += app
         val auth = FirebaseAuth.getInstance(app); auth.useEmulator("10.0.2.2",9099)
         val db = FirebaseFirestore.getInstance(app)
         db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         db.useEmulator("10.0.2.2",8080); databases += db
+        com.google.firebase.functions.FirebaseFunctions.getInstance(app,"asia-northeast3").useEmulator("10.0.2.2",5001)
         Tasks.await(auth.signInAnonymously(),20,TimeUnit.SECONDS)
         val user=SignedInUser("테스트 보호자","",auth.currentUser!!.uid)
         return Triple(user,db,FirestoreGroupRepository(user,db))
@@ -105,6 +106,60 @@ class GroupRepositoryTest {
         assertEquals(1,repo.careHistory(g.group.id,g.day,g.group.timezone).size)
         repo.deleteCareRecord(g.group.id,record.id)
         assertTrue(repo.careHistory(g.group.id,yesterday.toString(),g.group.timezone).isEmpty())
+    }
+    @Test fun familyInviteJoinAndSharedCompletionRoundTrip() = runBlocking {
+        val (owner, ownerDb, ownerRepo) = client()
+        val group = ownerRepo.saveSetup(seed())
+        val ownerInvites = com.teamdogs.dogs.group.FirebaseGroupInviteRepository(
+            com.google.firebase.functions.FirebaseFunctions.getInstance(ownerDb.app,"asia-northeast3"))
+        val invite = ownerInvites.manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        val (member, memberDb, memberRepo) = client()
+        val memberInvites = com.teamdogs.dogs.group.FirebaseGroupInviteRepository(
+            com.google.firebase.functions.FirebaseFunctions.getInstance(memberDb.app,"asia-northeast3"))
+        val preview = memberInvites.preview(invite.code.lowercase())
+        memberInvites.join(invite.code,preview,"새 가족",UUID.randomUUID().toString())
+        val joined = memberRepo.load()!!
+        assertEquals(group.group.id,joined.group.id)
+        assertEquals("member",joined.members.first { it.user_id==member.uid }.role)
+        assertEquals(group.dogs,joined.dogs)
+        assertEquals("테스트 보호자",joined.members.first { it.user_id==owner.uid }.display_name)
+        assertTrue(runCatching { memberInvites.manage(group.group.id,"get",UUID.randomUUID().toString()) }.isFailure)
+        memberRepo.setCompleted(group.group.id,group.todos.single().id,group.day,true)
+        val refreshed = ownerRepo.load()!!
+        assertEquals(member.uid,refreshed.logs.single().done_by)
+        assertEquals("새 가족",refreshed.members.first { it.user_id==member.uid }.display_name)
+        ownerInvites.manage(group.group.id,"revoke",UUID.randomUUID().toString())
+        assertNotNull(memberRepo.load())
+    }
+    @Test fun transferThenLeavePreservesSharedHistoryAndAllowsRejoin() = runBlocking {
+        val (owner, ownerDb, ownerRepo)=client();val group=ownerRepo.saveSetup(seed())
+        val ownerFunctions=com.google.firebase.functions.FirebaseFunctions.getInstance(ownerDb.app,"asia-northeast3")
+        val ownerMembership=FirebaseGroupMembershipRepository(ownerFunctions)
+        val invite=FirebaseGroupInviteRepository(ownerFunctions).manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        val (member,memberDb,memberRepo)=client()
+        val memberFunctions=com.google.firebase.functions.FirebaseFunctions.getInstance(memberDb.app,"asia-northeast3")
+        val memberInvites=FirebaseGroupInviteRepository(memberFunctions)
+        memberInvites.join(invite.code,memberInvites.preview(invite.code),"가족",UUID.randomUUID().toString())
+        ownerRepo.setCompleted(group.group.id,group.todos.single().id,group.day,true)
+        ownerMembership.change(group.group.id,"transfer",member.uid,false,UUID.randomUUID().toString())
+        assertEquals(member.uid,ownerRepo.load()!!.group.leader_id)
+        val leaveId=UUID.randomUUID().toString()
+        ownerMembership.change(group.group.id,"leave",null,false,leaveId);assertNull(ownerRepo.load())
+        val remaining=memberRepo.load()!!;assertEquals(owner.uid,remaining.logs.single().done_by)
+        assertEquals("테스트 보호자",remaining.memberName(owner.uid))
+        val next=memberInvites.manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        FirebaseGroupInviteRepository(ownerFunctions).join(next.code,InvitePreview(group.group.id,group.group.name),"재가입 가족",UUID.randomUUID().toString())
+        ownerMembership.change(group.group.id,"leave",null,false,leaveId)
+        assertNotNull(ownerRepo.load())
+    }
+    @Test fun soloCloseAllowsNewGroupWithoutDestroyingPreviousData() = runBlocking {
+        val (_,db,repo)=client();val first=repo.saveSetup(seed())
+        val membership=FirebaseGroupMembershipRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(db.app,"asia-northeast3"))
+        assertTrue(runCatching { membership.change(first.group.id,"leave",null,false,UUID.randomUUID().toString()) }.isFailure)
+        membership.change(first.group.id,"leave",null,true,UUID.randomUUID().toString());assertNull(repo.load())
+        assertTrue(runCatching { db.document("groups/${first.group.id}").get(Source.SERVER).awaitGroup() }.isFailure)
+        val second=repo.saveSetup(seed());assertNotEquals(first.group.id,second.group.id)
+        assertEquals(1,second.dogs.size)
     }
     @Test fun outsiderCannotReadOrReplaceMembership() = runBlocking {
         val (_,_,repo)=client(); val g=repo.saveSetup(seed()); val (other,db,_)=client()

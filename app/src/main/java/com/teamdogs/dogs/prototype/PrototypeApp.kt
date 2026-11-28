@@ -1,6 +1,7 @@
 package com.teamdogs.dogs.prototype
 
 import com.teamdogs.dogs.group.GroupSnapshot
+import com.teamdogs.dogs.group.memberName
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +48,8 @@ fun PrototypeApp(
     cloudGroup: GroupSnapshot? = null, onToggleTask: ((String) -> Unit)? = null,
     onCreateTask: ((String, String, String) -> Boolean)? = null, onRefresh: (() -> Unit)? = null,
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
+    onInvite: (() -> Unit)? = null,
+    onManageGroup: (() -> Unit)? = null,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -201,14 +204,16 @@ fun PrototypeApp(
                         Panel {
                             Text(state.groupName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(if (demo) "샘플 가족 4명" else if (cloudGroup != null) "구성원 ${cloudGroup.members.size}명 · ${if (isLeader) "그룹장" else "멤버"}" else "보호자 1명 · 내가 그룹장")
-                            val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈") else cloudGroup?.members?.map { if (it.user_id == cloudGroup.user.id) state.nickname else it.user_id.take(6) }.orEmpty().ifEmpty { listOf(state.nickname) }
+                            val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈") else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty().ifEmpty { listOf(state.nickname) }
                             members.forEachIndexed { index, name ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     PetBadge(name); Text(name); if ((cloudGroup == null && index == 0) || cloudGroup?.members?.getOrNull(index)?.role == "leader") Text("그룹장", color = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            OutlinedButton(onClick = { info = if (cloudGroup != null) "그룹 생성·소속 확인은 연결됐어요. 초대 코드 가입과 그룹장 위임은 다음 단계에서 연결합니다." else "가족 초대는 서버 연결 후 제공할 예정이에요." },
-                                modifier = Modifier.fillMaxWidth()) { Text("가족 초대 안내") }
+                            if (cloudGroup != null) {
+                                if (isLeader && onInvite != null) OutlinedButton(onClick = onInvite, modifier = Modifier.fillMaxWidth()) { Text("가족 초대") }
+                                else Text("가족 초대는 그룹장에게 요청해 주세요.", style = MaterialTheme.typography.bodySmall)
+                            } else OutlinedButton(onClick = { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." }, modifier = Modifier.fillMaxWidth()) { Text("가족 초대 안내") }
                         }
                         Panel {
                             Text("우리 강아지", fontWeight = FontWeight.Bold)
@@ -227,6 +232,7 @@ fun PrototypeApp(
                             Text("현재는 테스트 알림만 지원해요. 예약·가족 알림은 서버 연결 후 추가됩니다.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
+                        onManageGroup?.let { manage -> OutlinedButton(onClick = manage, modifier = Modifier.fillMaxWidth()) { Text("그룹 관리") } }
                         OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text(if (demo) "샘플 체험 종료" else "로그아웃") }
                     }
                 }

@@ -33,8 +33,8 @@ groups/{groupId}/photos/{photoId}       사진 메타데이터
 
 1. 로그인한 사용자의 `users/{uid}`를 서버에서 조회한다.
 2. 그룹이 있으면 `active_group_id`로 그룹·멤버·반려견·할 일·오늘 완료 기록을 읽어 홈을 표시한다.
-3. 신규 사용자는 이름·그룹 이름·반려견·초기 할 일을 입력한다.
-4. 사용자·그룹·그룹장 멤버십·반려견·할 일을 하나의 트랜잭션으로 저장한다. 저장 성공 후 홈으로 이동한다.
+3. 소속이 없는 사용자는 새 그룹 만들기 또는 초대 코드 참여를 선택한다. 새 그룹은 이름·그룹 이름·반려견·초기 할 일을 입력하고, 참여는 표시 이름·코드를 입력한다.
+4. createCareGroup 서버 함수가 사용자·그룹·그룹장 멤버십·반려견·할 일을 하나의 트랜잭션으로 저장한다. 저장 성공 후 홈으로 이동한다.
 5. 재시도할 때 이미 생성된 그룹이 있으면 재사용한다. 서버 조회 실패를 신규 사용자로 처리하지 않는다.
 
 서버 데이터를 기준으로 새로고침과 앱 복귀 시 화면을 갱신한다. 실시간 구독은 아직 없다. 공용 사진첩은 Storage에 저장하며 Firestore에는 서버 경로만 기록한다. 초기 반려견 프로필 사진은 기기 보관이다.
@@ -45,7 +45,7 @@ groups/{groupId}/photos/{photoId}       사진 메타데이터
 - ToDo 생성·수정·삭제는 그룹장, 반려견 등록·수정과 완료 체크는 그룹 멤버에게 허용한다.
 - 완료 기록에 수행자 UID와 서버 시각을 저장한다. 완료 취소는 완료자 또는 그룹장만 할 수 있다.
 - 사용자 프로필과 개인 알림함은 본인만 접근한다.
-- 초대·탈퇴·그룹장 위임, 제안 승인 등은 신뢰할 수 있는 서버 처리를 구현하기 전까지 클라이언트에 개방하지 않는다.
+- 그룹 생성·초대·가입은 서버 함수를 통해 처리한다. 탈퇴·그룹장 위임은 changeGroupMembership으로 처리한다. 제안 승인은 후속 작업이며 클라이언트 직접 변경은 차단한다.
 - 명시적으로 허용하지 않은 경로는 차단한다.
 
 저장소의 `firestore.rules`를 로컬에서 검증한 뒤 팀에서 검토하여 배포한다. Firebase CLI 로그인이 준비된 환경에서:
@@ -60,7 +60,7 @@ npx firebase-tools deploy --only firestore:rules --project dogs-dev-f9a4e
 
 ```sh
 JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
-JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' npx firebase-tools emulators:start --only auth,firestore --project demo-dogs-onboarding
+JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' npx firebase-tools emulators:start --only auth,firestore,functions --project demo-dogs-onboarding
 ```
 
 Firebase 에뮬레이터가 실행된 상태에서 별도 터미널로 실행한다.
@@ -109,7 +109,7 @@ Google 로그인과 이메일/비밀번호 로그인을 함께 사용한다.
 ### 앱 동작과 저장
 
 - 로그인 → 회원가입 → 이름·이메일·비밀번호·비밀번호 확인 → 인증 메일 → 앱 복귀 또는 ‘인증 여부 확인’ → 가입 완료 → ‘돌봄 시작하기’ → 초기 설정/홈.
-- 계정 생성은 Firebase Authentication, 이름은 Auth 표시 이름에 저장한다. Firestore 사용자·그룹 문서는 기존 초기 설정 트랜잭션에서 생성한다. 비밀번호는 Firestore·기기 저장소·로그에 기록하지 않는다.
+- 계정 생성은 Firebase Authentication, 이름은 Auth 표시 이름에 저장한다. Firestore 사용자·그룹·소속 문서는 생성/가입 서버 트랜잭션에서 작성한다. 비밀번호는 Firestore·기기 저장소·로그에 기록하지 않는다.
 - 미인증 이메일 계정은 재시작해도 인증 화면으로 돌아온다. 재조회 시 `reload()`와 `getIdToken(true)`로 서버 규칙에서 쓰는 인증 여부도 갱신한다.
 - 이메일/비밀번호 공급자의 미인증 토큰은 Firestore 읽기·쓰기를 차단한다. 기존 Google 및 로컬 익명 테스트 흐름의 권한 정책은 유지한다.
 - 인증 메일·재설정 메일 재전송에는 화면에서 60초 대기를 적용한다. Firebase 자체 전송 제한도 적용되며 앱 재시작으로 서버 제한이 해제되지는 않는다.
@@ -161,3 +161,16 @@ SDK 테스트는 별도 이름의 `demo-dogs-onboarding` FirebaseApp만 사용�
 할 일의 due_at 빈 문자열은 시간 미정이다. 이미 한 일은 groups/{groupId}/careRecords/{recordId}에 저장한다.
 done_at은 실제 수행 시각, created_at은 서버 작성 시각이다. 그룹 멤버만 본인 이름으로 과거/현재 기록을 만들 수 있고 작성자 또는 그룹장만 삭제할 수 있다.
 기존 todoLogs와 careRecords는 화면에서 합쳐서 실제 시각순으로 표시한다. 기존 데이터 이전은 필요 없다. 관련 규칙을 게시하고 실제 앱 저장·조회·삭제를 확인했다.
+
+## 그룹 초대·가입 배포
+
+서버 함수 5개(createCareGroup, manageGroupInvite, previewGroupInvite, joinCareGroup, changeGroupMembership)를 현재 functions 소스의 photos 코드베이스에 포함한다. 코드베이스 이름은 기존 배포 식별자이며 사진 함수와 그룹 함수가 같은 소스에 존재한다.
+
+```bash
+npx firebase-tools deploy --only functions:photos --project dogs-dev-f9a4e
+npx firebase-tools deploy --only firestore:rules --project dogs-dev-f9a4e
+```
+
+먼저 함수 배포를 확인한 뒤 규칙과 새 APK를 적용한다. 새 규칙은 구버전 앱의 직접 그룹 생성을 막으므로 팀원도 최신 앱을 사용해야 한다. 기존 그룹 조회·돌봄·사진 데이터는 유지된다. API와 검증 절차: [GROUP_INVITES.md](GROUP_INVITES.md).
+
+위임·탈퇴를 사용하는 앱에는 formerMembers 읽기 규칙이 필요하므로 최신 Firestore 규칙과 앱을 함께 적용한다. groupOperations는 서버 전용이다. 종료 그룹의 데이터는 삭제하지 않으며, 재가입·새 그룹 생성은 기존 데이터를 옮기지 않는다.
