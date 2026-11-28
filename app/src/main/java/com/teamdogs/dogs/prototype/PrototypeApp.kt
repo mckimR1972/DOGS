@@ -64,6 +64,11 @@ fun PrototypeApp(
     onProposeTodo: (() -> Unit)? = null,
     onReviewChanges: (() -> Unit)? = null,
     pendingChangeCount: Int = 0,
+    onOpenCareRequests: (() -> Unit)? = null,
+    onRequestCare: ((String) -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    unreadNotifications: Int = 0,
+    receivedRequestsContent: (@Composable () -> Unit)? = null,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -165,7 +170,7 @@ fun PrototypeApp(
             TabTopBar(if (tab == 0) state.groupName else listOf("홈", "할 일", "사진첩", "그룹")[tab],
                 subtitle = if (tab == 0) subtitle else null) {
                 onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, "새로고침", it, enabled = !cloudBusy) }
-                BadgeIconButton(DogsIcons.Bell, "테스트 알림 보내기", onTestNotification)
+                BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
             }
             if (showPetFilters) PetFilters(state.pets, selectedPet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -173,12 +178,12 @@ fun PrototypeApp(
                 when (tab) {
                     0 -> HomeTab(wide, state, tasks, photos, demo, nowMinutes, zone, isLate, petName, toggleTask, cloudGroup != null,
                         selectedPet, careHistoryContent, recentPhotosContent, controller,
-                        onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
+                        receivedRequestsContent = receivedRequestsContent, onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
                     1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent,
                         onEditTodo = onEditTodo?.takeIf { isLeader && !cloudBusy },
                         onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy,
                         onProposeTodo = onProposeTodo?.takeIf { !isLeader }, onReviewChanges = onReviewChanges,
-                        pendingChangeCount = pendingChangeCount)
+                        pendingChangeCount = pendingChangeCount, onRequestCare = onRequestCare)
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
                             Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
@@ -189,6 +194,7 @@ fun PrototypeApp(
                         Spacer(Modifier.height(72.dp))
                     }
                     3 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
+                        onOpenCareRequests?.let { SectionHeader("가족 돌봄");TextLink("돌봄 요청",it,Modifier.testTag("open-care-requests"),trailing=DogsIcons.ChevronRight) }
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
                             onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
@@ -220,6 +226,7 @@ private fun HomeTab(
     isLate: (CareTask) -> Boolean, petName: (String) -> String?, toggleTask: (String) -> Unit, cloud: Boolean,
     selectedPet: String, careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)?, controller: CareController,
+    receivedRequestsContent: (@Composable () -> Unit)?,
     onOpenTodo: () -> Unit, onOpenPhotos: () -> Unit, onPhoto: (PetPhoto) -> Unit,
 ) {
     val summary: @Composable ColumnScope.() -> Unit = {
@@ -238,6 +245,7 @@ private fun HomeTab(
             Text(if (tasks.isEmpty()) "할 일 탭에서 매일 하는 돌봄을 만들 수 있어요." else "가족 모두 수고했어요. 내일 일정은 아침에 다시 채워져요.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        receivedRequestsContent?.invoke()
         if (demo && state.requestAnswer.isBlank()) {
             SectionHeader("받은 요청")
             Banner(icon = DogsIcons.Hand) {
@@ -335,7 +343,7 @@ private fun TodoTab(
     petName: (String) -> String?, toggleTask: (String) -> Unit, selectedPet: String,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
     onEditTodo: ((String) -> Unit)?, onManageTodos: (() -> Unit)?, busy: Boolean,
-    onProposeTodo: (() -> Unit)?, onReviewChanges: (() -> Unit)?, pendingChangeCount: Int,
+    onProposeTodo: (() -> Unit)?, onReviewChanges: (() -> Unit)?, pendingChangeCount: Int, onRequestCare: ((String) -> Unit)?,
 ) {
     val list: @Composable ColumnScope.() -> Unit = {
         Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
@@ -373,6 +381,7 @@ private fun TodoTab(
                         doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
                         toggleTag = "task-${task.id}", enabled = !busy,
                         onEdit = onEditTodo?.let { edit -> { edit(task.id) } }, editTag = "edit-task-${task.id}")
+                    onRequestCare?.let{request->TextLink("가족에게 부탁하기",{request(task.id)},Modifier.testTag("request-task-${task.id}"),enabled=!busy&&!task.done)}
                 }
             }
         }
@@ -458,7 +467,7 @@ private fun ColumnScope.GroupTab(
         SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
         TextLink("테스트 알림 보내기", onTestNotification)
     }
-    Text("현재는 테스트 알림만 지원해요. 예약·가족 알림은 서버 연결 후 추가됩니다.",
+    Text("가족 소식은 상단 알림함에서 확인해 주세요. 휴대폰 푸시와 시간 알림은 아직 지원하지 않아요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     ListDivider(Modifier.padding(top = 8.dp))
     TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp),

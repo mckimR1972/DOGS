@@ -1,6 +1,6 @@
 # 그룹 기준 Firestore 스키마
 
-2026-11-29. 팀 논리 모델을 앱 코드와 Firestore 경로에 연결한 현재 구현 계약이다. 기능 전체 완성과 구분한다. 반려견 프로필 사진 업로드·알림 생성 서버 처리는 후속 작업이다. 공용 사진첩과 ToDo 변경 제안 승인 서버 코드를 연결했다.
+2026-11-29. 팀 논리 모델을 앱 코드와 Firestore 경로에 연결한 현재 구현 계약이다. 기능 전체 완성과 구분한다. 반려견 프로필 사진 업로드·FCM 푸시는 후속 작업이다. 앱 내 공통 알림 생성은 서버에서 처리한다. 공용 사진첩과 ToDo 변경 제안 승인 서버 코드를 연결했다.
 
 ## 경로
 
@@ -34,9 +34,9 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 | TodoLog | id/todo_id/done_by/occurrence_day 문자열, done_at 서버 Timestamp, title/dog_id 완료 당시 스냅샷(기존 기록에는 없을 수 있음) |
 | CareRecord | id/group_id/title/done_by 문자열, dog_id 선택 문자열, done_at 실제 수행 Timestamp, created_at 서버 Timestamp |
 | ChangeRequest | id/todo_id/proposer_id 문자열, base/payload 맵, reason 문자열, status=pending/approved/rejected/conflict, created_at 서버 Timestamp, resolved_by/resolved_at/decision/resolution 처리 정보 |
-| CareRequest (팀 Request) | id/group_id/from_user_id/to_user_id/content 문자열, status=pending/accepted/rejected |
+| CareRequest (팀 Request) | id/group_id/from_user_id/to_user_id/content 문자열, status=pending/accepted/rejected/unavailable, todo_id 선택, occurrence_day 날짜, created_at/responded_at 서버 시각, resolution, 양측 joined_at 스냅샷 |
 | Photo | id/group_id/uploader_id/storage_path/thumbnail_path 문자열, url=빈 문자열, dog_id 선택 문자열, created_at/updated_at Timestamp, status, cleanup_at 선택 Timestamp, size_bytes 선택 숫자 |
-| Notification | id/user_id/type/ref_id 문자열, is_read boolean, created_at Timestamp |
+| Notification | id/user_id/group_id/type/ref_id/title/body 문자열, is_read boolean, created_at Timestamp |
 
 - repeat_rule은 `{frequency: daily, weekdays: []}` 또는 `{frequency: weekly, weekdays: [1,3,5]}`다. 1=월요일, 7=일요일.
 - due_at은 선택 입력이다. 빈 문자열은 시간 미정이며 타임라인에서 제외한다. 값이 있으면 반복 일정의 현지 시간이다. 단일 절대 Timestamp가 아니다. 날짜는 그룹의 Asia/Seoul 시간대로 계산한다. 임의 시간대/일회성 일정은 후속 확장이다.
@@ -58,7 +58,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 | 완료 기록 | 멤버가 자신을 완료자로 생성, 실제 체크한 서버 시각 사용. 제목·반려견 스냅샷 검증. 덮어쓰기 금지. 완료자/그룹장 취소 |
 | 직접 돌봄 기록 | 멤버가 자신을 수행자로 생성. 실제 수행 시각은 현재 또는 과거, 작성 시각은 서버 시각. 작성자/그룹장 삭제, 덮어쓰기 금지 |
 | 변경 제안 | 같은 그룹 읽기, 클라이언트 직접 쓰기 차단. 멤버 제출·현재 그룹장 승인/거절은 callable에서 검증 |
-| 요청 | 그룹 멤버끼리 생성·조회. 수신자만 pending → accepted/rejected 변경 |
+| 요청 | 그룹 멤버 조회. 직접 쓰기 차단, 서버 함수가 생성/응답과 알림을 함께 저장. 수신자만 응답 |
 | 사진 문서 | 현재 멤버는 ready 조회. 작업 중 문서는 업로더/그룹장만 조회. 직접 쓰기 차단, Functions로 처리 |
 | 알림 | 본인 조회·읽음 변경만. 생성/삭제는 클라이언트 차단 |
 | 그 외 | 허용하지 않음 |
@@ -84,7 +84,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 - 초기 설정은 실제 1인 그룹과 반려견/초기 ToDo를 생성한다.
 - 홈/할 일 탭의 추가·완료는 서버 저장이다. 그룹 공통 ToDo 추가도 가능하다. 그룹장용 수정·삭제 및 매일/요일별 반복 편집 UI를 제공한다.
 - 그룹 탭의 반려견 이름·견종·생일·체중 수정은 서버 저장이다. 사용자 프로필 수정 API는 있지만 전용 편집 화면은 후속 작업이다.
-- 변경 제안 입력·제안함·승인/거절 UI와 Functions를 연결했다. 요청 전송/응답, 알림 조회/읽음의 Repository 메서드는 제공하지만 해당 UI·FCM 트리거는 후속 작업이다.
+- 변경 제안 입력·제안함·승인/거절 UI와 Functions를 연결했다. 돌봄 요청 전송/수락/거절, 홈 받은 요청과 공통 알림함 UI도 연결했다. FCM은 후속 작업이다.
 - 그룹 데이터와 제안 상태는 서버 변경을 실시간 snapshot listener로 반영하며 페이지 분할은 후속 작업이다. 연결 확인 중에는 캐시 안내를 표시하고 완료 요청을 제한한다.
 - 샘플 체험은 기기 전용 흐름이다.
 
@@ -123,4 +123,8 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 - 현재 그룹장만 resolveTodoChange를 호출한다. 승인 시 Todo 변경과 제안 처리 상태를 같은 트랜잭션으로 기록한다. 거절은 제안 상태만 바꾸며 Todo와 완료 이력은 유지한다.
 - 승인 시 현재 Todo와 base를 비교한다. 일정 수정/삭제, 제안자 탈퇴, 선택 반려견 삭제 또는 검증할 수 없는 이전 형식이면 conflict(적용 불가)로 종료하고 resolution에 이유를 남긴다. 삭제된 일정을 재생성하지 않는다.
 - approved/rejected/conflict는 종료 상태다. 같은 결정 재시도는 최초 resolved_by/resolved_at을 유지하며 반대 결정 재시도는 거절한다. 동시에 두 제안이 같은 원본을 승인하려 하면 하나만 적용되고 나머지는 conflict가 된다.
-- UI는 멤버에게 내 제안, 그룹장에게 전체 검토 목록을 제공한다. 그룹 멤버의 데이터 조회 권한은 유지한다. 제안/결과는 제안함과 대기 개수로 실시간 표시하며 FCM·공통 알림함 생성은 아직 별도 작업이다.
+- UI는 멤버에게 내 제안, 그룹장에게 전체 검토 목록을 제공한다. 그룹 멤버의 데이터 조회 권한은 유지한다. 제안/결과는 제안함과 공통 알림함에 실시간 표시하며 FCM 발송은 후속 작업이다.
+
+## 돌봄 요청·공통 알림
+
+[API·상태·중복 처리·알림 계약](CARE_REQUESTS.md)을 따른다. Todo 갱신에는 updated_by를 기록하며 승인 시 서버 전용 last_change_request_id를 보존한다. careRequestSlots는 서버 전용이다. 기존 데이터 삭제/이전은 하지 않는다.

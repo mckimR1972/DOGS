@@ -96,20 +96,10 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             request.base, request.payload, request.reason))
     }
     override suspend fun sendRequest(request: CareRequest) {
-        require(request.from_user_id == account.uid && request.status == "pending" && request.content.isNotBlank())
-        groupRef(request.group_id).collection("requests").document(request.id).set(request).awaitGroup()
+        FirebaseCareInboxRepository(account.uid,request.group_id,db,functions).send(request)
     }
     override suspend fun respondRequest(groupId: String, requestId: String, accepted: Boolean) {
-        val ref = groupRef(groupId).collection("requests").document(requestId)
-        val status = if (accepted) "accepted" else "rejected"
-        db.runTransaction { tx ->
-            val current = tx.get(ref)
-            check(current.getString("to_user_id") == account.uid)
-            if (current.getString("status") != status) {
-                check(current.getString("status") == "pending")
-                tx.update(ref, "status", status)
-            }
-        }.awaitGroup()
+        FirebaseCareInboxRepository(account.uid,groupId,db,functions).respond(requestId,accepted)
     }
     override suspend fun notifications(): List<Notification> = userRef.collection("notifications")
         .get(Source.SERVER).awaitGroup().toObjects(Notification::class.java)
@@ -126,7 +116,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
 
     override suspend fun saveTodo(todo: Todo) {
         require(validTodoInput(todo))
-        groupRef(todo.group_id).collection("todos").document(todo.id).set(todo).awaitGroup()
+        groupRef(todo.group_id).collection("todos").document(todo.id).set(todo.changeFields() + mapOf("id" to todo.id, "group_id" to todo.group_id, "created_by" to todo.created_by, "updated_by" to account.uid)).awaitGroup()
     }
 
     override suspend fun updateTodo(todo: Todo) {
@@ -135,7 +125,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         groupRef(todo.group_id).collection("todos").document(todo.id).update(mapOf(
             "title" to todo.title, "due_at" to todo.due_at, "dog_id" to todo.dog_id,
             "repeat_rule" to mapOf("frequency" to todo.repeat_rule.frequency, "weekdays" to todo.repeat_rule.weekdays),
-            "note" to todo.note)).awaitGroup()
+            "note" to todo.note, "updated_by" to account.uid)).awaitGroup()
     }
 
     override suspend fun deleteTodo(groupId: String, todoId: String) {

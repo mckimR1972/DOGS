@@ -184,3 +184,15 @@ npx firebase-tools deploy --project dogs-dev-f9a4e --only functions:photos:propo
 ```
 
 기존 데이터 이전은 필요하지 않다. base가 없는 이전 제안은 승인 시 적용 불가로 처리하며 일정에 덮어쓰지 않는다. Git 커밋·푸시와 Firebase 배포는 별개다.
+
+## 돌봄 요청·공통 알림함 적용
+
+검증된 소스를 실제 환경에 적용할 때는 다음 범위를 배포한다. Git 커밋·푸시와 별개이며 로컬 구현만으로 실제 서버 함수가 갱신되지 않는다. 최신 APK와 규칙을 함께 사용한다. 작업자 검증용 updated_by와 서버 전용 last_change_request_id 규칙이 추가되므로 이전 앱에서 일정 수정이 거절될 수 있다.
+
+```bash
+npx firebase-tools deploy --project dogs-dev-f9a4e --only functions:photos:sendCareRequest,functions:photos:respondCareRequest,functions:photos:onCareTodoWritten,functions:photos:onCareLogCreated,functions:photos:onCareMemberLeft,functions:photos:onCareLeaderChanged,functions:photos:proposeTodoChange,functions:photos:resolveTodoChange,firestore:rules
+```
+
+서버 트리거는 현재 프로젝트의 기본 Firestore 데이터베이스에 연결한다. 별도 FCM 토큰·발송 설정은 이번 범위에 없다. 데이터 구조와 검증 방법은 [돌봄 요청·알림](CARE_REQUESTS.md), 배포/검증 결과는 [테스트 기록](PROTOTYPE_TESTING.md)을 참고한다.
+
+2026-11-29 사용자 승인으로 위 함수 8개와 Firestore 규칙을 dogs-dev-f9a4e에 배포했다. 실제 함수 8개 모두 ACTIVE 상태이며 백그라운드 트리거 4개의 retry 설정을 확인했다. 이벤트 발생 후 10분 이상이면 DB 작업 없이 성공 반환하는 코드가 적용됐다. 함수 코드가 시작되지 못하는 장애까지 10분에 강제 종료하는 설정은 아니다. CLI가 요구하는 --force는 이 재시도 정책의 명시적 승인 후 사용했다. 최신 앱으로 실제 계정 간 요청·수락·알림을 확인할 수 있다.

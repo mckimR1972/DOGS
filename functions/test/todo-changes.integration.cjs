@@ -64,7 +64,7 @@ const fields=t=>({title:t.title,due_at:t.due_at,dog_id:t.dog_id,note:t.note,repe
  await Promise.all([resolve(a,p1,'approve'),resolve(a,p2,'approve')]);
  const s1=(await proposalRef(p1).get()).data(),s2=(await proposalRef(p2).get()).data();assert.deepEqual([s1.status,s2.status].sort(),['approved','conflict']);
  assert.deepEqual(await latest(),s1.status==='approved'?p1.payload:p2.payload);ok('two approvals from same base cannot overwrite each other');
- const stale=await request();stale.payload.title='오래된 변경안';await propose(b,stale);await updateDoc(doc(a.fs,ref.path),{title:'그룹장 최신 수정'});
+ const stale=await request();stale.payload.title='오래된 변경안';await propose(b,stale);await updateDoc(doc(a.fs,ref.path),{title:'그룹장 최신 수정',updated_by:a.uid});
  assert.equal((await resolve(a,stale,'approve')).status,'conflict');assert.equal((await ref.get()).get('title'),'그룹장 최신 수정');ok('intervening direct edit is preserved');
  const missingDog=await request();missingDog.payload.title='삭제된 반려견';await propose(b,missingDog);
  const dogRef=db.doc(`groups/${g}/dogs/${missingDog.payload.dog_id}`);const dog=(await dogRef.get()).data();await dogRef.delete();

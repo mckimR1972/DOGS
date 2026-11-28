@@ -219,6 +219,36 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     var showChangeInbox by remember(snapshot.group.id) { mutableStateOf(false) }
     var selectedChange by remember(snapshot.group.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(canManageTodos) { if(canManageTodos) { proposalTarget=null;showProposalPicker=false } }
+    val careStore = remember(accountKey) { ViewModelStore() }
+    DisposableEffect(careStore) { onDispose { careStore.clear() } }
+    val careModel = remember(careStore) { ViewModelProvider(careStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            CareInboxViewModel(FirebaseCareInboxRepository(account.uid,snapshot.group.id)) as T
+    })[CareInboxViewModel::class.java] }
+    val careState by careModel.state.collectAsStateWithLifecycle()
+    val careUi = careState.copy(syncing=careState.syncing||ui.syncing)
+    DisposableEffect(owner,careModel){
+        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_START)careModel.start();if(event==Lifecycle.Event.ON_STOP)careModel.stop()}
+        owner.lifecycle.addObserver(observer)
+        if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))careModel.start()
+        onDispose{owner.lifecycle.removeObserver(observer);careModel.stop()}
+    }
+    var carePage by remember(accountKey){mutableStateOf("")}
+    var careListReceived by remember(accountKey){mutableStateOf(true)}
+    var careSelected by remember(accountKey){mutableStateOf<String?>(null)}
+    var careInitialTodo by remember(accountKey){mutableStateOf<String?>(null)}
+    var noticeInfo by remember(accountKey){mutableStateOf<String?>(null)}
+    fun openRequests(){careModel.clearMessage();careListReceived=true;carePage="list";careSelected=null}
+    fun openNotification(notice:Notification){
+        careModel.read(notice)
+        if(notice.group_id!=snapshot.group.id){noticeInfo="이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.";return}
+        when(notice.type){
+            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
+            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
+            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()}\n${todo.note}"}?:run{noticeInfo="이미 삭제된 일정이에요."}
+            else -> noticeInfo="${notice.title}\n${notice.body}"
+        }
+    }
     var editingDog by remember { mutableStateOf<Dog?>(null) }
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
@@ -236,6 +266,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onManageTodos = { showTodos = true },
             onProposeTodo = { if(!canManageTodos && !ui.syncing) { changeModel.clearMessage();showProposalPicker=true } },
             onReviewChanges = { changeModel.clearMessage();showChangeInbox=true },
+            onOpenCareRequests = ::openRequests,
+            onRequestCare = {id->careModel.clearMessage();careInitialTodo=id;carePage="compose"},
+            onOpenNotifications = {careModel.clearMessage();carePage="notifications"}, unreadNotifications=careUi.data.unread,
+            receivedRequestsContent = {CareHomeRequests(snapshot,careUi,::openRequests,{careSelected=it;carePage="detail"},{request,accepted->if(!ui.syncing)careModel.respond(snapshot,request,accepted)})},
             pendingChangeCount = snapshot.changes.count { it.status=="pending" && (canManageTodos || it.proposer_id==account.uid) },
             onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
             onManageGroup = { showManagement = true },
@@ -246,6 +280,14 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                 CareHistorySection(account, snapshot, selected, compact, {})
             })
     }
+    when(carePage){
+        "list" -> CareRequestList(snapshot,careUi,{careModel.clearMessage();careInitialTodo=null;carePage="compose"},{careSelected=it;careModel.clearMessage();carePage="detail"},{carePage=""},receivedInitially=careListReceived,onTabChange={careListReceived=it})
+        "compose" -> CareRequestEditor(snapshot,careUi,careInitialTodo,{to,content,day,todo->if(!ui.syncing)careModel.send(snapshot,to,content,day,todo){careListReceived=false;carePage="list"}},{carePage="list"})
+        "detail" -> careUi.data.requests.find{it.id==careSelected}?.let{CareRequestDetail(snapshot,it,careUi,{accepted->if(!ui.syncing)careModel.respond(snapshot,it,accepted)},{carePage="list"})}
+            ?: InboxPage("돌봄 요청",{carePage="list"}){Text("요청을 찾을 수 없어요. 그룹 소속이나 연결 상태를 확인해 주세요.")}
+        "notifications" -> NotificationInbox(careUi,snapshot.group.id,::openNotification,careModel::more,{carePage=""})
+    }
+    noticeInfo?.let{message->AlertDialog(onDismissRequest={noticeInfo=null},title={Text("돌봄 소식")},text={Text(message)},confirmButton={TextButton(onClick={noticeInfo=null}){Text("확인")}})}
     if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
         onEdit = { openTodo(it, false) }, onDismiss = { showTodos = false })
     todoTarget?.takeIf { canManageTodos }?.let { target ->

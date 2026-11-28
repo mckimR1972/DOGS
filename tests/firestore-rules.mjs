@@ -22,7 +22,7 @@ const a=await user(), b=await user(), c=await user();
 assert(a.idToken && b.idToken && c.idToken);
 const gid=`g-${a.localId}`, base=`groups/${gid}`;
 const dog={id:'dog-a',group_id:gid,name:'초코',breed:'',birth:null,weight:null,photo:''};
-const todo={id:'todo-a',group_id:gid,dog_id:dog.id,title:'급여',repeat_rule:{frequency:'daily',weekdays:[]},due_at:'07:30',created_by:a.localId,note:''};
+const todo={id:'todo-a',group_id:gid,dog_id:dog.id,title:'급여',repeat_rule:{frequency:'daily',weekdays:[]},due_at:'07:30',created_by:a.localId,note:'',updated_by:a.localId};
 const profile={id:a.localId,email:'',name:'보호자',profile_img:'',active_group_id:gid,schema_version:2};
 denied(await commit(a.idToken,[write(`users/${a.localId}`,profile),write(base,{id:gid,name:'우리집',leader_id:a.localId,invite_code:null,timezone:'Asia/Seoul'},['created_at']),write(`${base}/members/${a.localId}`,{group_id:gid,user_id:a.localId,role:'leader'},['joined_at']),write(`${base}/dogs/${dog.id}`,dog),write(`${base}/todos/${todo.id}`,todo)]),'direct client group bootstrap blocked');
 ok(await commit('owner',[write(`users/${a.localId}`,profile),write(base,{id:gid,name:'우리집',leader_id:a.localId,invite_code:null,timezone:'Asia/Seoul'},['created_at']),write(`${base}/members/${a.localId}`,{group_id:gid,user_id:a.localId,role:'leader'},['joined_at']),write(`${base}/dogs/${dog.id}`,dog),write(`${base}/todos/${todo.id}`,todo)]),'seed trusted server-created group');
@@ -48,9 +48,10 @@ const proposal={id:'proposal-a',todo_id:todo.id,proposer_id:b.localId,payload:{t
 denied(await commit(b.idToken,[write(`${base}/changeRequests/${proposal.id}`,proposal)]),'direct proposal creation denied; use callable');
 denied(await commit(b.idToken,[write(`${base}/changeRequests/${proposal.id}`,{...proposal,status:'approved'})]),'member cannot approve own proposal');
 const request={id:'request-a',group_id:gid,from_user_id:a.localId,to_user_id:b.localId,content:'산책 부탁해',status:'pending'};
-ok(await commit(a.idToken,[write(`${base}/requests/${request.id}`,request)]),'group member sends request');
+denied(await commit(a.idToken,[write(`${base}/requests/${request.id}`,request)]),'direct request creation blocked');
+ok(await commit('owner',[write(`${base}/requests/${request.id}`,request)]),'seed server-owned request');
 denied(await commit(a.idToken,[write(`${base}/requests/${request.id}`,{...request,status:'accepted'})]),'sender cannot forge recipient acceptance');
-ok(await commit(b.idToken,[write(`${base}/requests/${request.id}`,{...request,status:'accepted'})]),'recipient accepts request');
+denied(await commit(b.idToken,[write(`${base}/requests/${request.id}`,{...request,status:'accepted'})]),'direct recipient response blocked; callable required');
 denied(await commit(b.idToken,[write(`${base}/requests/${request.id}`,{...request,status:'rejected'})]),'terminal request cannot be changed again');
 denied(await commit(a.idToken,[write(`users/${a.localId}`,{...profile,active_group_id:'foreign'})]),'cannot select non-member group');
 const notif={id:'n-a',user_id:a.localId,type:'request',ref_id:'request-a',is_read:false};
@@ -89,4 +90,8 @@ for(const path of [`groupInvites/${gid}`,'inviteCodeIndex/hash',`groupRateLimits
   denied(await req('/'+path,a.idToken),'server-only collection unreadable '+path.split('/')[0]);
   denied(await commit(a.idToken,[write(path,{code:'ABCDEFGH'})]),'server-only collection unwritable '+path.split('/')[0]);
 }
+denied(await commit(a.idToken,[write(`${base}/todos/${todo.id}`,{...todo,updated_by:c.localId})]),'leader cannot forge modifying actor');
+denied(await commit(a.idToken,[write(`${base}/todos/${todo.id}`,{...todo,last_change_request_id:'fake'})]),'client cannot forge approval notification marker');
+denied(await commit(a.idToken,[write(`${base}/careRequestSlots/slot`,{request_id:'fake'})]),'request occurrence locks are server-only');
+denied(await commit(a.idToken,[write(`users/${a.localId}/notifications/fake`,{...notif,id:'fake'})]),'client cannot forge personal notification');
 console.log(`Passed ${n} rules assertions; local demo project only.`);

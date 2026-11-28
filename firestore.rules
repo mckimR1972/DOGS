@@ -91,7 +91,7 @@ service cloud.firestore {
         function validTodo() {
           let d = request.resource.data;
           let r = d.repeat_rule;
-          return d.keys().hasOnly(['id','group_id','dog_id','title','repeat_rule','due_at','created_by','note'])
+          return d.keys().hasOnly(['id','group_id','dog_id','title','repeat_rule','due_at','created_by','note','updated_by','last_change_request_id'])
             && d.keys().hasAll(['id','group_id','dog_id','title','repeat_rule','due_at','created_by','note'])
             && d.id == tid && d.group_id == gid && optionalDog(gid,d.dog_id) && text(d.title,100)
             && d.created_by is string && d.note is string && d.note.size() <= 1000
@@ -102,8 +102,12 @@ service cloud.firestore {
             && ((r.frequency == 'daily' && r.weekdays.size() == 0) || (r.frequency == 'weekly' && r.weekdays.size() > 0));
         }
         allow read: if member(gid);
-        allow create: if leaderAfter(gid) && validTodo() && request.resource.data.created_by == request.auth.uid;
-        allow update: if leader(gid) && validTodo() && request.resource.data.created_by == resource.data.created_by;
+        allow create: if leaderAfter(gid) && validTodo() && request.resource.data.created_by == request.auth.uid
+          && !('last_change_request_id' in request.resource.data)
+          && request.resource.data.get('updated_by', request.auth.uid) == request.auth.uid;
+        allow update: if leader(gid) && validTodo() && request.resource.data.created_by == resource.data.created_by
+          && request.resource.data.updated_by == request.auth.uid
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['last_change_request_id']);
         allow delete: if leader(gid);
       }
       match /todoLogs/{lid} {
@@ -143,18 +147,7 @@ service cloud.firestore {
 
       match /requests/{rid} {
         allow read: if member(gid);
-        allow create: if member(gid)
-          && request.resource.data.keys().hasOnly(['id','group_id','from_user_id','to_user_id','content','status'])
-          && request.resource.data.keys().hasAll(['id','group_id','from_user_id','to_user_id','content','status'])
-          && request.resource.data.id == rid && request.resource.data.group_id == gid
-          && request.resource.data.from_user_id == request.auth.uid
-          && request.resource.data.to_user_id is string
-          && exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.resource.data.to_user_id))
-          && text(request.resource.data.content,1000) && request.resource.data.status == 'pending';
-        allow update: if member(gid) && resource.data.to_user_id == request.auth.uid && resource.data.status == 'pending'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-          && request.resource.data.status in ['accepted','rejected'];
-        allow delete: if false;
+        allow write: if false; // Callable transactions also create recipient notifications.
       }
       match /photos/{pid} {
         allow read: if member(gid) && (resource.data.status == 'ready' || resource.data.uploader_id == request.auth.uid || leader(gid));

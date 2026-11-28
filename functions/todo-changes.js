@@ -3,6 +3,7 @@ const {getFirestore, FieldValue, Timestamp}=require('firebase-admin/firestore');
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
 const {isDeepStrictEqual}=require('node:util');
 const {authenticated}=require('./policy');
+const {notify}=require('./inbox');
 const db=getFirestore();
 const options={region:'asia-northeast3',maxInstances:2,memory:'256MiB',timeoutSeconds:60};
 const id=v=>typeof v==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -59,6 +60,7 @@ exports.proposeTodoChange=onCall(options,async r=>{
     if(!fresh && limit.get('count')>=60)fail('resource-exhausted','제안이 너무 많아요. 잠시 후 다시 시도해 주세요.');
     tx.set(rate,{count:fresh?1:limit.get('count')+1,until:Timestamp.fromMillis(fresh?now+600000:limit.get('until').toMillis())});
     tx.create(ref,{id:d.requestId,todo_id:d.todoId,proposer_id:uid,base,payload,reason,status:'pending',created_at:stamp()});
+    notify(tx,g.leader_id,`change:${group.id}:${d.requestId}:new`,{group_id:group.id,type:'change_request',ref_id:d.requestId,title:'ToDo 변경 제안이 도착했어요',body:payload.title});
     return {status:'pending'};
   });
 });
@@ -77,6 +79,7 @@ exports.resolveTodoChange=onCall(options,async r=>{
     let status='rejected',resolution='';
     const todoRef=group.collection('todos').doc(p.todo_id);
     let proposed;
+    const proposerCurrent=await tx.get(group.collection('members').doc(p.proposer_id));
     if(d.decision==='approve'){
       const [todo,proposer]=await tx.getAll(todoRef,group.collection('members').doc(p.proposer_id));
       if(!todo.exists)resolution='일정이 삭제되어 적용하지 않았어요.';
@@ -92,8 +95,9 @@ exports.resolveTodoChange=onCall(options,async r=>{
       status=resolution?'conflict':'approved';
     }
     // All reads precede all writes. A racing edit/delete/transfer forces transaction retry.
-    if(status==='approved')tx.update(todoRef,proposed);
+    if(status==='approved')tx.update(todoRef,{...proposed,updated_by:uid,last_change_request_id:ref.id});
     tx.update(ref,{status,decision:d.decision,resolution,resolved_by:uid,resolved_at:stamp()});
+    if(proposerCurrent.exists)notify(tx,p.proposer_id,`change:${group.id}:${ref.id}:result`,{group_id:group.id,type:'change_result',ref_id:ref.id,title:status==='approved'?'변경 제안이 승인됐어요':status==='rejected'?'변경 제안이 거절됐어요':'변경 제안을 적용할 수 없어요',body:resolution||p.payload?.title||'처리 결과를 확인해 주세요.'});
     return {status};
   });
 });

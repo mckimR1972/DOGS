@@ -23,12 +23,16 @@ data class ChangeRequest(val id: String = "", val todo_id: String = "", val prop
     val base: Map<String, Any?> = emptyMap(), val reason: String = "", val created_at: Timestamp? = null,
     val resolved_by: String? = null, val resolved_at: Timestamp? = null, val resolution: String = "", val decision: String = "")
 data class CareRequest(val id: String = "", val group_id: String = "", val from_user_id: String = "", val to_user_id: String = "",
-    val content: String = "", val status: String = "pending")
+    val content: String = "", val status: String = "pending", val todo_id: String? = null,
+    val occurrence_day: String = "", val todo_title: String = "", val todo_time: String = "",
+    val created_at: Timestamp? = null, val responded_at: Timestamp? = null, val responded_by: String? = null,
+    val from_joined_at: Timestamp? = null, val to_joined_at: Timestamp? = null, val resolution: String = "", val decision: String = "")
 data class Photo(val id: String = "", val group_id: String = "", val dog_id: String? = null, val uploader_id: String = "",
     val url: String = "", val created_at: Timestamp? = null, val storage_path: String = "", val status: String = "uploading", val thumbnail_path: String = "",
     val updated_at: Timestamp? = null, val cleanup_at: Timestamp? = null, val size_bytes: Long? = null)
 data class Notification(val id: String = "", val user_id: String = "", val type: String = "", val ref_id: String = "",
-    @get:com.google.firebase.firestore.PropertyName("is_read") val is_read: Boolean = false, val created_at: Timestamp? = null)
+    @get:com.google.firebase.firestore.PropertyName("is_read") val is_read: Boolean = false, val created_at: Timestamp? = null,
+    val group_id: String = "", val title: String = "", val body: String = "", val occurrence_day: String = "")
 data class GroupSnapshot(val user: User, val group: Group, val members: List<GroupMember>, val dogs: List<Dog>,
     val todos: List<Todo>, val logs: List<TodoLog>, val day: String, val formerMembers: List<FormerGroupMember> = emptyList(), val changes: List<ChangeRequest> = emptyList())
 

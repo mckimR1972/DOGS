@@ -173,3 +173,40 @@ Google 계정 선택·추가 인증 화면은 Google/Android가 제공한다. �
 
 서버 재현: `npx firebase-tools emulators:exec --project demo-dogs-onboarding --only auth,firestore,functions 'node tests/firestore-rules.mjs && node tests/email-auth-rules.mjs && node functions/test/todo-changes.integration.cjs && node functions/test/groups.integration.cjs'`.
 수동 확인: 멤버 계정 → 할 일 → 변경 제안하기 → 일정 선택 → 내용/이유 입력 → 제안 보내기 → 내 제안에서 검토 대기 확인. 그룹장 계정 → 할 일 → 제안 검토 → 변경 전/후 확인 → 승인/거절 확인창 → 멤버의 처리 결과와 실제 일정 확인. 제안 후 원본을 직접 수정했다면 적용 불가가 되고 최신 일정은 유지되어야 한다.
+
+## 돌봄 요청·공통 알림함 검증 (2026-11-29)
+
+- 팀원 홈 요청 카드·공통 입력/버튼·탭 구조를 유지하고 그룹/할 일에서 요청 작성, 받은/보낸 요청 목록, 수락·거절과 상단 종 버튼의 개인 알림함을 연결했다. 전송 후 보낸 요청 탭을 열고 상세에서 돌아와도 탭 선택을 유지한다.
+- 요청은 가족 1명, 내용, 날짜와 선택 ToDo로 구성한다. 수락은 완료 체크와 분리한다. 같은 ToDo/날짜의 대기·수락 중복 요청을 차단하며 서버에서 소속/수신자/날짜/반복/완료 여부를 확인한다.
+- 요청 생성·응답과 알림은 같은 서버 트랜잭션이다. 기존 변경 제안 함수도 알림을 생성한다. 일정 변경·완료·탈퇴·위임 트리거와 이벤트별 고정 알림 ID로 중복 및 읽음 초기화를 막는다.
+- Debug 앱·AndroidTest APK 빌드 성공. JVM 단위 테스트 57개 통과(실패·오류·건너뜀 0). 신규 요청 상태/재시도 ID/중복 클릭/오프라인/구독 해제/입력/오류 문구 8개 포함.
+- 로컬 Firebase 보안 규칙 66개, 새 요청·알림 서버 검사 29개 통과. 기존 이메일 인증 전후 접근, 변경 제안 33개와 그룹 서버 68개도 통과했다. 요청 경쟁·완료와 응답 경쟁·역할 위조·알림 재전달·위임 시 대기 제안·완료/탈퇴/삭제 무효화 포함.
+- 독립 API 34 테스트 기기에서 Android SDK 통합 17개 통과(147초). 서로 다른 두 계정의 요청 도착, 읽음 처리, 수락 결과 자동 반영, 중복 재요청, 수신자 외 응답 차단과 기존 그룹·인증·실시간 완료 기능을 검증했다. 실제 Firebase는 사용하지 않았다.
+- UI 46개 실행에서 45개 통과, 알림 클릭 1개가 System UI 팝업과 겹쳐 Compose hierarchy를 찾지 못했다. 해당 항목을 단독 재실행해 1개 통과(4초)를 확인했다. 신규 화면 10개와 기존 화면 36개를 검증했으며 최초 실행 전체 성공으로 기록하지 않는다.
+- 기존 Pixel 8에서 System UI 응답 없음이 반복돼 그 실행은 집계에서 제외했다. 기존 계정 데이터를 지우지 않고 /tmp의 독립 테스트 기기를 사용했다. 초대 API 인자와 내부 Firebase 예외 생성자에 의존한 테스트 컴파일 오류는 수정한 후 재검증했다.
+- 새 서버 함수·규칙은 로컬 검증까지 완료했다. 실제 배포는 재시도 정책 확인 단계에서 중단됐고, 이후 사용자가 배포 보류를 선택하여 이번 서버 변경은 적용하지 않았다. 최초 CLI 실행은 규칙 컴파일·소스 분석까지만 진행했으며 함수 생성/규칙 게시 이전에 중단됐다. --force 실행은 자동 승인 검토에서 거절되어 실행되지 않았다. FCM 푸시·시간 도래 알림은 이번 범위에 포함하지 않는다. Git 커밋·푸시는 하지 않았다.
+
+재현: `npx firebase-tools emulators:exec --project demo-dogs-onboarding --only auth,firestore,functions 'node tests/firestore-rules.mjs && node tests/email-auth-rules.mjs && node functions/test/care-requests.integration.cjs && node functions/test/todo-changes.integration.cjs && node functions/test/groups.integration.cjs'`.
+
+수동 확인: 그룹 → 돌봄 요청 → 가족/내용/날짜 입력 → 보내기 → 보낸 요청 확인. 상대 계정 홈 또는 받은 요청에서 수락/거절 → 발신자 알림함의 결과 확인. 수락해도 완료 기록은 생기지 않아야 한다. 알림을 열면 읽음 표시만 바뀌며, 제안/일정 알림은 해당 상세 내용으로 이어져야 한다. 같은 ToDo/날짜 재요청과 이미 완료한 일정 요청은 안내 후 차단되어야 한다.
+
+테스트 종료 후 독립 AVD를 제거하고 기존 Pixel 8을 다시 열었다. 임시 변경한 해상도·밀도는 기기 기본값으로, 애니메이션은 기본 배율로 복구했다. 기존 계정 데이터는 유지했다. 새 기능을 실제 계정으로 쓰려면 후속 Firebase 배포가 필요하다.
+
+
+## 알림 트리거 10분 재시도 제한 검증 (2026-11-29)
+
+- 백그라운드 트리거 4곳에 원래 이벤트 time 기준의 10분 처리 시작 제한을 적용했다. 10분 이상 또는 시각 누락/오류는 최소 메타데이터만 경고로 기록하고 성공 반환한다. 그 이전 처리 실패는 그대로 전달한다.
+- `npm --prefix functions test`: 11개 통과. 새 검사 6개는 10분 직전/정확한 경계/경과 이벤트, 재시도 시 원래 시각 유지, 오류 전달, 잘못된 시각, 작은 시계 오차, 실제 트리거 4곳의 DB 접근 전 중단을 포함한다. 시간을 주입해 검사하므로 실제 10분을 기다리지는 않는다.
+- 로컬 demo-dogs-onboarding의 요청·알림 통합 검사 29개 통과. 정상 이벤트의 요청/응답, 중복 방지, 완료·삭제·탈퇴 무효화, 위임 알림이 유지됨을 확인했다. 스크립트 exit 0 및 에뮬레이터 종료를 확인했다.
+- 함수가 시작되지 않는 장애까지 재시도를 10분에 강제 중단하는 인프라 설정은 아니다. 만료로 누락된 알림을 자동 복구하지 않는다. 실제 Firebase 배포는 보류하며 Git 커밋·푸시는 하지 않았다.
+
+재현: `npm --prefix functions test` 및 `npx firebase-tools emulators:exec --project demo-dogs-onboarding --only auth,firestore,functions 'node functions/test/care-requests.integration.cjs'`.
+
+
+## 돌봄 요청·공통 알림 실제 배포 (2026-11-29)
+
+- 사용자가 10분 재시도 제한 적용 상태의 배포를 승인하여 앞선 배포 보류를 해제했다. dogs-dev-f9a4e / asia-northeast3에 새 함수 6개(sendCareRequest, respondCareRequest, onCareTodoWritten, onCareLogCreated, onCareMemberLeft, onCareLeaderChanged)를 생성하고 기존 proposeTodoChange, resolveTodoChange를 업데이트했다. Firestore 규칙도 게시했다.
+- CLI의 함수 8개 성공, 규칙 게시, Deploy complete 및 exit 0을 확인했다. 이후 실제 함수 목록에서 8개 모두 ACTIVE, Node.js 22 / 2세대이며 트리거 4개 retry=true임을 확인했다. 업로드된 소스에는 원래 이벤트 시각 기준 10분 제한이 포함된다.
+- 실제 callable 4개에 인증 없는 빈 요청을 전송해 모두 HTTP 401 / UNAUTHENTICATED 차단을 확인했다. 최초 Python 점검은 로컬 CA 인증서 문제로 실패하여 정상 TLS 검증을 사용하는 Node로 확인했다. 실제 계정 데이터는 생성/수정하지 않았으며 계정 간 전체 사용자 흐름 검증은 별도다.
+- 기존 검증: 서버 단위 11개 및 로컬 요청·알림 통합 29개 통과. 실제 서버에서 10분 장애를 인위적으로 발생시키지는 않았다. 기존 Git HEAD b892ab3cb31e46663a1e7bda2fc59389d34b0128을 유지했으며 커밋·푸시는 하지 않았다.
+- 배포 로그: /tmp/dogs-care-ten-minute-deploy.log. 실제 함수 상태 조회: /tmp/dogs-care-deployed-functions.json.

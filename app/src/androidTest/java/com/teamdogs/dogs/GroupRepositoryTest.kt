@@ -304,4 +304,33 @@ class GroupRepositoryTest {
         assertTrue(runCatching { Tasks.await(db.document("groups/${g.group.id}/members/${other.uid}").set(
             mapOf("group_id" to g.group.id,"user_id" to other.uid,"role" to "leader","joined_at" to FieldValue.serverTimestamp())),10,TimeUnit.SECONDS) }.isFailure)
     }
+    @Test fun careRequestAndPersonalInboxSyncWithoutRefresh() = runBlocking {
+        val (owner,ownerDb,ownerRepo)=client();val group=ownerRepo.saveSetup(seed())
+        val ownerFn=com.google.firebase.functions.FirebaseFunctions.getInstance(ownerDb.app,"asia-northeast3")
+        val invite=FirebaseGroupInviteRepository(ownerFn).manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        val (member,memberDb,memberRepo)=client();val memberFn=com.google.firebase.functions.FirebaseFunctions.getInstance(memberDb.app,"asia-northeast3")
+        val joiner=FirebaseGroupInviteRepository(memberFn)
+        joiner.join(invite.code,joiner.preview(invite.code),"멤버",UUID.randomUUID().toString())
+        val a=FirebaseCareInboxRepository(owner.uid,group.group.id,ownerDb,ownerFn)
+        val b=FirebaseCareInboxRepository(member.uid,group.group.id,memberDb,memberFn)
+        val seenA=MutableStateFlow(CareInboxData());val seenB=MutableStateFlow(CareInboxData())
+        val ja=launch{a.observe(50).filterNot{it.fromCache}.collect{seenA.value=it.value}}
+        val jb=launch{b.observe(50).filterNot{it.fromCache}.collect{seenB.value=it.value}}
+        try {
+            val request=CareRequest(id=UUID.randomUUID().toString(),group_id=group.group.id,from_user_id=owner.uid,to_user_id=member.uid,
+                content="산책 부탁해요",todo_id=group.todos.single().id,occurrence_day=group.day)
+            a.send(request)
+            val received=withTimeout(30000){seenB.first{d->d.requests.any{it.id==request.id}&&d.notifications.any{it.ref_id==request.id}}}
+            val notice=received.notifications.first{it.ref_id==request.id};assertFalse(notice.is_read)
+            b.markRead(notice.id);withTimeout(20000){seenB.first{d->d.notifications.any{it.id==notice.id&&it.is_read}}}
+            b.respond(request.id,true)
+            withTimeout(30000){seenA.first{d->d.requests.any{it.id==request.id&&it.status=="accepted"}&&d.notifications.any{it.ref_id==request.id&&it.type=="care_result"}}}
+            assertTrue(memberRepo.load()!!.logs.isEmpty())
+            assertTrue(runCatching{a.respond(request.id,false)}.isFailure)
+            a.send(request);b.respond(request.id,true)
+            assertEquals(1,b.observe(50).first{!it.fromCache}.value.notifications.count{it.ref_id==request.id})
+        } finally {ja.cancelAndJoin();jb.cancelAndJoin()}
+        Unit
+    }
+
 }

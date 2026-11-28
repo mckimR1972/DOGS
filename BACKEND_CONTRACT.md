@@ -38,4 +38,11 @@
 
 - 변경 제안: TodoChangeRepository.propose(ChangeSubmission) → proposeTodoChange(groupId, requestId, todoId, base, payload, reason), resolve(groupId, request, approve) → resolveTodoChange(groupId, requestId, todoId, decision=approve/reject). 응답은 status다.
 - 변경 제안 문서는 callable만 작성한다. 멤버의 검증된 원본과 제안을 저장하고 현재 그룹장 승인 시 원본 일치/반려견/제안자 소속을 재검사한다. 승인·Todo 업데이트는 한 트랜잭션이다. 거절은 Todo를 건드리지 않는다. 종료 상태 재시도로 적용/시각을 덮어쓰지 않는다.
-- GroupSnapshot.changes를 실시간 구독한다. 앱은 현재 역할에 맞는 제안/검토 진입을 제공하며 제출·결정 중 중복 동작을 차단한다. 제안함 결과 표시까지 포함하며 공통 알림함/FCM은 후속 기능이다.
+- GroupSnapshot.changes를 실시간 구독한다. 앱은 현재 역할에 맞는 제안/검토 진입을 제공하며 제출·결정 중 중복 동작을 차단한다. 제안함과 공통 알림함에 결과를 표시하며 FCM은 후속 기능이다.
+
+## 돌봄 요청·공통 알림 계약
+
+- CareInboxRepository / CareInboxViewModel → 요청 작성·수락/거절, 개인 알림 조회·읽음과 실시간 상태를 제공한다. 요청/알림 화면은 팀원 공통 컴포넌트를 사용한다.
+- 기존 GroupRepository.sendRequest/respondRequest도 새 callable로 연결한다. 요청 문서 직접 쓰기는 허용하지 않는다.
+- Todo 업데이트에는 updated_by=계정 UID가 필요하며 부분 update를 사용해 서버 전용 last_change_request_id를 보존한다.
+- API·문서 필드·알림 이벤트·경쟁 처리: [CARE_REQUESTS.md](CARE_REQUESTS.md). 서버 함수와 규칙 배포 상태는 PROTOTYPE_TESTING.md에서 확인한다.
