@@ -51,16 +51,17 @@ internal fun observeGroup(db: FirebaseFirestore, uid: String): Flow<GroupUpdate>
                 } else groupDays(group.timezone).flatMapLatest { day ->
                     combine(ref.collection("members").watch(), ref.collection("dogs").watch(),
                         ref.collection("todos").watch(), ref.collection("todoLogs").whereEqualTo("occurrence_day", day).watch(),
-                        ref.collection("formerMembers").watch()) { members, dogs, todos, logs, former ->
+                        ref.collection("formerMembers").watch(), ref.collection("changeRequests").watch()) { values ->
+                        val members=values[0];val dogs=values[1];val todos=values[2];val logs=values[3];val former=values[4];val changes=values[5]
                         val cached = userValue.fromCache || groupValue.fromCache ||
-                            listOf(members, dogs, todos, logs, former).any { it.fromCache }
+                            values.any { it.fromCache }
                         val people = members.value.toObjects(GroupMember::class.java)
                         if (people.none { it.user_id == uid }) {
                             if (!cached) throw FirebaseFirestoreException("그룹 소속이 변경됐어요.", FirebaseFirestoreException.Code.PERMISSION_DENIED)
                             GroupUpdate(null, fromCache = true, loading = true, groupId = gid)
                         } else GroupUpdate(GroupSnapshot(user, group, people,
                             dogs.value.toObjects(Dog::class.java).sortedBy { it.id }, todos.value.toObjects(Todo::class.java),
-                            logs.value.toObjects(TodoLog::class.java), day, former.value.toObjects(FormerGroupMember::class.java)), cached)
+                            logs.value.toObjects(TodoLog::class.java), day, former.value.toObjects(FormerGroupMember::class.java), changes.value.toObjects(ChangeRequest::class.java)), cached)
                     }
                 }
             })

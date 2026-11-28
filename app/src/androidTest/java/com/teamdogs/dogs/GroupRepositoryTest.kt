@@ -273,6 +273,31 @@ class GroupRepositoryTest {
             assertNotEquals(first.group.id,model.state.value.snapshot!!.group.id)
         } finally {withContext(Dispatchers.Main){model.stop()}}
     }
+    @Test fun proposalApprovalAndRejectionReachBothAccountsWithoutRefresh()=runBlocking<Unit> {
+        val (a,b)=family();val group=a.third.load()!!;val original=group.todos.single()
+        val owner=FirebaseTodoChangeRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(a.second.app,"asia-northeast3"))
+        val member=FirebaseTodoChangeRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(b.second.app,"asia-northeast3"))
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val left=a.third.observe().stateIn(scope,SharingStarted.Eagerly,GroupUpdate(null,loading=true))
+            val right=b.third.observe().stateIn(scope,SharingStarted.Eagerly,GroupUpdate(null,loading=true))
+            left.awaitSnapshot{it.changes.isEmpty()};right.awaitSnapshot{it.changes.isEmpty()}
+            val changed=original.copy(title="제안으로 바뀐 산책",due_at="",repeat_rule=RepeatRule("weekly",listOf(2,4)),dog_id=null)
+            val id=UUID.randomUUID().toString()
+            member.propose(ChangeSubmission(group.group.id,id,original.id,original.changeFields(),changed.changeFields(),"가족 일정"))
+            val pending=left.awaitSnapshot{it.changes.any{r->r.id==id && r.status=="pending"}}
+            assertEquals(original,pending.todos.single());assertEquals(b.first.uid,pending.changes.single().proposer_id)
+            owner.resolve(group.group.id,pending.changes.single(),true)
+            val approved=right.awaitSnapshot{it.changes.any{r->r.id==id && r.status=="approved"} && it.todos.singleOrNull()==changed}
+            assertEquals(a.first.uid,approved.changes.single().resolved_by);assertNotNull(approved.changes.single().resolved_at)
+            val rejectId=UUID.randomUUID().toString()
+            member.propose(ChangeSubmission(group.group.id,rejectId,original.id,changed.changeFields(),changed.copy(title="거절할 내용").changeFields(),""))
+            val toReject=left.awaitSnapshot{it.changes.any{r->r.id==rejectId && r.status=="pending"}}.changes.first{it.id==rejectId}
+            owner.resolve(group.group.id,toReject,false)
+            val rejected=right.awaitSnapshot{it.changes.any{r->r.id==rejectId && r.status=="rejected"}}
+            assertEquals(changed,rejected.todos.single())
+        } finally {scope.coroutineContext.job.cancelAndJoin()}
+    }
     @Test fun outsiderCannotReadOrReplaceMembership() = runBlocking {
         val (_,_,repo)=client(); val g=repo.saveSetup(seed()); val (other,db,_)=client()
         assertTrue(runCatching { Tasks.await(db.document("groups/${g.group.id}").get(Source.SERVER),10,TimeUnit.SECONDS) }.isFailure)

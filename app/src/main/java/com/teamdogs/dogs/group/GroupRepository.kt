@@ -73,7 +73,8 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         val formerMembers = ref.collection("formerMembers").get(Source.SERVER).awaitGroup().toObjects(FormerGroupMember::class.java)
         val day = group.today()
         val logs = ref.collection("todoLogs").whereEqualTo("occurrence_day", day).get(Source.SERVER).awaitGroup().toObjects(TodoLog::class.java)
-        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day, formerMembers)
+        val changes = ref.collection("changeRequests").get(Source.SERVER).awaitGroup().toObjects(ChangeRequest::class.java)
+        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day, formerMembers, changes)
     }
 
     override suspend fun saveSetup(state: CareState): GroupSnapshot {
@@ -91,7 +92,8 @@ class FirestoreGroupRepository(private val account: SignedInUser,
     }
     override suspend fun submitChange(groupId: String, request: ChangeRequest) {
         require(request.proposer_id == account.uid && request.status == "pending" && request.payload.isNotEmpty())
-        groupRef(groupId).collection("changeRequests").document(request.id).set(request).awaitGroup()
+        FirebaseTodoChangeRepository(functions).propose(ChangeSubmission(groupId, request.id, request.todo_id,
+            request.base, request.payload, request.reason))
     }
     override suspend fun sendRequest(request: CareRequest) {
         require(request.from_user_id == account.uid && request.status == "pending" && request.content.isNotBlank())

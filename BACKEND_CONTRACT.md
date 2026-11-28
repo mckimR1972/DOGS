@@ -35,3 +35,7 @@
 - CareHistoryRepository.observeCareHistory(groupId, day, timezone)는 선택 날짜의 todoLogs와 careRecords, 기존 기록 제목 보완용 todos를 구독한다. 날짜 변경/화면 종료 시 이전 구독을 해제한다.
 - fromCache 또는 pending writes 메타데이터가 있으면 최신 서버 상태로 표시하지 않으며, 완료 요청은 연결 확인 후 허용한다. 구독 오류는 자동 재시도, 권한 오류는 기존 그룹 화면을 비운 후 소속 재확인한다. 앱 START/STOP 및 계정 ViewModel 해제에 맞춰 리스너를 관리한다.
 - 완료 요청은 setCompleted(..., completed=true/false)의 명시적 의도다. UI에서 받은 완료 요청을 수신 시점 서버 상태의 반대로 바꾸지 않는다. todoLogs/{todoId}_{occurrenceDay} 트랜잭션과 기존 보안 규칙으로 같은 회차 기록 1개 및 최초 완료자/시각을 유지한다. 데이터 모델·보안 규칙·Functions 배포 변경은 없다.
+
+- 변경 제안: TodoChangeRepository.propose(ChangeSubmission) → proposeTodoChange(groupId, requestId, todoId, base, payload, reason), resolve(groupId, request, approve) → resolveTodoChange(groupId, requestId, todoId, decision=approve/reject). 응답은 status다.
+- 변경 제안 문서는 callable만 작성한다. 멤버의 검증된 원본과 제안을 저장하고 현재 그룹장 승인 시 원본 일치/반려견/제안자 소속을 재검사한다. 승인·Todo 업데이트는 한 트랜잭션이다. 거절은 Todo를 건드리지 않는다. 종료 상태 재시도로 적용/시각을 덮어쓰지 않는다.
+- GroupSnapshot.changes를 실시간 구독한다. 앱은 현재 역할에 맞는 제안/검토 진입을 제공하며 제출·결정 중 중복 동작을 차단한다. 제안함 결과 표시까지 포함하며 공통 알림함/FCM은 후속 기능이다.

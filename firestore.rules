@@ -136,19 +136,11 @@ service cloud.firestore {
         allow delete: if member(gid) && (resource.data.done_by == request.auth.uid || leader(gid));
       }
       match /changeRequests/{cid} {
-        // Only proposal creation is client-owned. Approval and ToDo mutation belong to a future Function.
+        // Callables validate the base snapshot and resolve proposals atomically with the Todo.
         allow read: if member(gid);
-        allow create: if member(gid)
-          && request.resource.data.keys().hasOnly(['id','todo_id','proposer_id','payload','status'])
-          && request.resource.data.keys().hasAll(['id','todo_id','proposer_id','payload','status'])
-          && request.resource.data.id == cid && request.resource.data.proposer_id == request.auth.uid
-          && request.resource.data.status == 'pending' && request.resource.data.todo_id is string
-          && exists(/databases/$(database)/documents/groups/$(gid)/todos/$(request.resource.data.todo_id))
-          && request.resource.data.payload is map
-          && request.resource.data.payload.keys().hasOnly(['title','due_at','dog_id','repeat_rule','note'])
-          && request.resource.data.payload.size() > 0;
-        allow update, delete: if false;
+        allow write: if false;
       }
+
       match /requests/{rid} {
         allow read: if member(gid);
         allow create: if member(gid)

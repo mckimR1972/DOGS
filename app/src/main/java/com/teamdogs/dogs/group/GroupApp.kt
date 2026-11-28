@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -208,6 +209,16 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         if (!canManageTodos || todoUi.saving) return
         todoModel.resetError(); showTodos = false; todoTarget = TodoEditorTarget(todo, isNew)
     }
+    val changeModel = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            TodoChangeViewModel(FirebaseTodoChangeRepository()) as T
+    })[TodoChangeViewModel::class.java] }
+    val changeUi by changeModel.state.collectAsStateWithLifecycle()
+    var proposalTarget by remember(snapshot.group.id) { mutableStateOf<Todo?>(null) }
+    var showProposalPicker by remember(snapshot.group.id) { mutableStateOf(false) }
+    var showChangeInbox by remember(snapshot.group.id) { mutableStateOf(false) }
+    var selectedChange by remember(snapshot.group.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(canManageTodos) { if(canManageTodos) { proposalTarget=null;showProposalPicker=false } }
     var editingDog by remember { mutableStateOf<Dog?>(null) }
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
@@ -223,6 +234,9 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                 dog_id = snapshot.dogs.firstOrNull()?.id, created_by = account.uid), true) },
             onEditTodo = { id -> snapshot.todos.find { it.id == id }?.let { openTodo(it, false) } },
             onManageTodos = { showTodos = true },
+            onProposeTodo = { if(!canManageTodos && !ui.syncing) { changeModel.clearMessage();showProposalPicker=true } },
+            onReviewChanges = { changeModel.clearMessage();showChangeInbox=true },
+            pendingChangeCount = snapshot.changes.count { it.status=="pending" && (canManageTodos || it.proposer_id==account.uid) },
             onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
@@ -239,6 +253,24 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onDismiss = { if (!todoUi.saving) todoTarget = null },
             onSave = { draft -> if (!ui.syncing) todoModel.save(snapshot, draft, target.isNew) { todoTarget = null } },
             onDelete = { if (!ui.syncing) todoModel.delete(snapshot, target.todo) { todoTarget = null } })
+    }
+    if(showProposalPicker && !canManageTodos) TodoManagementDialog(snapshot,
+        onEdit={showProposalPicker=false;proposalTarget=it}, onDismiss={showProposalPicker=false}, proposal=true)
+    proposalTarget?.takeIf{!canManageTodos}?.let { original ->
+        var reason by rememberSaveable(snapshot.group.id,original.id) { mutableStateOf("") }
+        TodoEditorDialog(original,false,snapshot.dogs,
+            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) "서버 연결을 확인한 뒤 다시 보내 주세요." else null),
+            onDismiss={if(!changeUi.busy)proposalTarget=null},
+            onSave={draft->if(!ui.syncing)changeModel.propose(snapshot,original,draft,reason){proposalTarget=null;showChangeInbox=true}},
+            onDelete={},proposal=true,extraContent={DogsTextField("제안 이유 (선택)",reason,{reason=it.take(500)},
+                enabled=!changeUi.busy,fieldModifier=Modifier.testTag("change-reason"))})
+    }
+    if(showChangeInbox) TodoChangeInbox(snapshot,changeUi,
+        onSelect={selectedChange=it.id;showChangeInbox=false;changeModel.clearMessage()},onDismiss={showChangeInbox=false})
+    snapshot.changes.find{it.id==selectedChange}?.let { request ->
+        TodoChangeDetail(snapshot,request,changeUi,canRespond=!ui.syncing,
+            onResolve={approve->if(!ui.syncing)changeModel.resolve(snapshot,request,approve){selectedChange=null;showChangeInbox=true}},
+            onDismiss={selectedChange=null;showChangeInbox=true})
     }
     if (showInvite && snapshot.group.leader_id == account.uid) GroupInviteDialog(inviteUi,
         { invites.manage(snapshot.group.id, it) }, { showInvite = false })

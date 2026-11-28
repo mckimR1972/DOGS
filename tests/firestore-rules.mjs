@@ -45,7 +45,7 @@ denied(await commit(a.idToken,[write(`${base}/todoLogs/${log.id}`,{...log,done_b
 denied(await commit(c.idToken,[write(`${base}/todoLogs/forged`,{...log,id:'forged'},['done_at'])]),'outsider completion rejected');
 ok(await commit(a.idToken,[{delete:`${root}/${base}/todoLogs/${log.id}`}]),'leader can undo completion');
 const proposal={id:'proposal-a',todo_id:todo.id,proposer_id:b.localId,payload:{title:'산책'},status:'pending'};
-ok(await commit(b.idToken,[write(`${base}/changeRequests/${proposal.id}`,proposal)]),'member submits pending change proposal');
+denied(await commit(b.idToken,[write(`${base}/changeRequests/${proposal.id}`,proposal)]),'direct proposal creation denied; use callable');
 denied(await commit(b.idToken,[write(`${base}/changeRequests/${proposal.id}`,{...proposal,status:'approved'})]),'member cannot approve own proposal');
 const request={id:'request-a',group_id:gid,from_user_id:a.localId,to_user_id:b.localId,content:'산책 부탁해',status:'pending'};
 ok(await commit(a.idToken,[write(`${base}/requests/${request.id}`,request)]),'group member sends request');

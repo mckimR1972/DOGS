@@ -76,11 +76,11 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
     }
 }
 
-@Composable internal fun TodoManagementDialog(snapshot: GroupSnapshot, onEdit: (Todo) -> Unit, onDismiss: () -> Unit) {
+@Composable internal fun TodoManagementDialog(snapshot: GroupSnapshot, onEdit: (Todo) -> Unit, onDismiss: () -> Unit, proposal: Boolean = false) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("일정 관리") }, text = {
+        title = { Text(if(proposal) "변경할 일정 선택" else "일정 관리") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("오늘 일정이 없거나 이미 완료한 할 일도 여기서 수정할 수 있어요.", style = MaterialTheme.typography.bodySmall)
+                Text(if(proposal) "변경할 일정을 선택해 주세요. 오늘 일정이 없거나 이미 완료한 할 일도 제안할 수 있어요." else "오늘 일정이 없거나 이미 완료한 할 일도 여기서 수정할 수 있어요.", style = MaterialTheme.typography.bodySmall)
                 if (snapshot.todos.isEmpty()) Text("등록된 반복 일정이 없어요.")
                 snapshot.todos.sortedWith(compareBy<Todo> { it.due_at.isBlank() }.thenBy { it.due_at }.thenBy { it.title }).forEach { todo ->
                     ListDivider()
@@ -91,7 +91,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                                 color = DogsTheme.colors.textTertiary)
                             Text(snapshot.dogs.find { it.id == todo.dog_id }?.name ?: "그룹 공통", style = MaterialTheme.typography.labelMedium)
                         }
-                        TextLink("수정", { onEdit(todo) }, Modifier.testTag("manage-todo-${todo.id}"))
+                        TextLink(if(proposal) "제안" else "수정", { onEdit(todo) }, Modifier.testTag("manage-todo-${todo.id}"))
                     }
                 }
             }
@@ -99,7 +99,8 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
 }
 
 @Composable internal fun TodoEditorDialog(todo: Todo, isNew: Boolean, dogs: List<Dog>, ui: TodoEditorState,
-    onDismiss: () -> Unit, onSave: (Todo) -> Unit, onDelete: () -> Unit) {
+    onDismiss: () -> Unit, onSave: (Todo) -> Unit, onDelete: () -> Unit,
+    proposal: Boolean = false, extraContent: (@Composable () -> Unit)? = null) {
     var title by rememberSaveable(todo.id) { mutableStateOf(todo.title) }
     var time by rememberSaveable(todo.id) { mutableStateOf(todo.due_at) }
     var dogId by rememberSaveable(todo.id) { mutableStateOf(todo.dog_id.orEmpty()) }
@@ -108,7 +109,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!ui.saving) onDismiss() }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text(if (isNew) "할 일 만들기" else "할 일 수정") }, text = {
+        title = { Text(if (proposal) "할 일 변경 제안" else if (isNew) "할 일 만들기" else "할 일 수정") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 DogsTextField("이름", title, { title = it.take(100) }, enabled = !ui.saving,
                     fieldModifier = Modifier.testTag("todo-title"), placeholder = "예: 저녁 산책")
@@ -134,13 +135,15 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                     FilterChip(selected = dogId.isBlank(), onClick = { dogId = "" }, enabled = !ui.saving, label = { Text("그룹 공통") })
                     dogs.forEach { dog -> FilterChip(selected = dog.id == dogId, onClick = { dogId = dog.id }, enabled = !ui.saving, label = { Text(dog.name) }) }
                 }
-                Text(if (isNew) "선택한 요일에 반복돼요. 이미 한 돌봄은 돌봄 기록에 남겨 주세요."
+                extraContent?.invoke()
+                Text(if (proposal) "그룹장이 승인하면 일정에 반영돼요. 승인 전까지 기존 일정이 유지돼요."
+                    else if (isNew) "선택한 요일에 반복돼요. 이미 한 돌봄은 돌봄 기록에 남겨 주세요."
                     else "변경한 일정은 오늘부터 적용돼요. 이미 남긴 돌봄 기록은 그대로 유지돼요.", style = MaterialTheme.typography.bodySmall)
                 (error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("todo-error")) }
                 if (ui.saving) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("서버에 저장 중이에요…", style = MaterialTheme.typography.bodySmall) }
-                if (!isNew) TextLink("일정 삭제", { confirmDelete = true }, enabled = !ui.saving, color = MaterialTheme.colorScheme.error)
+                if (!isNew && !proposal) TextLink("일정 삭제", { confirmDelete = true }, enabled = !ui.saving, color = MaterialTheme.colorScheme.error)
             }
-        }, confirmButton = { PrimaryButton(if (ui.saving) "저장 중…" else "할 일 저장", {
+        }, confirmButton = { PrimaryButton(if (ui.saving) "저장 중…" else if (proposal) "제안 보내기" else "할 일 저장", {
             val repeat = RepeatRule(frequency, if (frequency == "daily") emptyList() else days.sorted())
             val draft = todo.copy(title = title.trim(), due_at = time.trim(), dog_id = dogId.ifBlank { null }, repeat_rule = repeat)
             error = when {

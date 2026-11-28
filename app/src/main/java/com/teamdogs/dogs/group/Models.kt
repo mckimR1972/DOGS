@@ -19,7 +19,9 @@ data class Todo(val id: String = "", val group_id: String = "", val dog_id: Stri
 data class TodoLog(val id: String = "", val todo_id: String = "", val done_by: String = "", val done_at: Timestamp? = null,
     val occurrence_day: String = "", val title: String = "", val dog_id: String? = null)
 data class ChangeRequest(val id: String = "", val todo_id: String = "", val proposer_id: String = "",
-    val payload: Map<String, Any?> = emptyMap(), val status: String = "pending")
+    val payload: Map<String, Any?> = emptyMap(), val status: String = "pending",
+    val base: Map<String, Any?> = emptyMap(), val reason: String = "", val created_at: Timestamp? = null,
+    val resolved_by: String? = null, val resolved_at: Timestamp? = null, val resolution: String = "", val decision: String = "")
 data class CareRequest(val id: String = "", val group_id: String = "", val from_user_id: String = "", val to_user_id: String = "",
     val content: String = "", val status: String = "pending")
 data class Photo(val id: String = "", val group_id: String = "", val dog_id: String? = null, val uploader_id: String = "",
@@ -28,7 +30,7 @@ data class Photo(val id: String = "", val group_id: String = "", val dog_id: Str
 data class Notification(val id: String = "", val user_id: String = "", val type: String = "", val ref_id: String = "",
     @get:com.google.firebase.firestore.PropertyName("is_read") val is_read: Boolean = false, val created_at: Timestamp? = null)
 data class GroupSnapshot(val user: User, val group: Group, val members: List<GroupMember>, val dogs: List<Dog>,
-    val todos: List<Todo>, val logs: List<TodoLog>, val day: String, val formerMembers: List<FormerGroupMember> = emptyList())
+    val todos: List<Todo>, val logs: List<TodoLog>, val day: String, val formerMembers: List<FormerGroupMember> = emptyList(), val changes: List<ChangeRequest> = emptyList())
 
 fun stableId(value: String): String = UUID.nameUUIDFromBytes(value.toByteArray(Charsets.UTF_8)).toString()
 fun Todo.isDue(day: LocalDate): Boolean = repeat_rule.frequency == "daily" ||

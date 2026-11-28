@@ -27,7 +27,7 @@ groups/{groupId}/requests/{id}          돌봄 요청
 groups/{groupId}/photos/{photoId}       사진 메타데이터
 ```
 
-데이터가 없는 컬렉션은 콘솔에 표시되지 않는다. 사진 문서는 photos Functions가 작성한다. 알림 생성과 제안 승인은 별도 서버 기능으로 연결한다.
+데이터가 없는 컬렉션은 콘솔에 표시되지 않는다. 사진 문서는 photos Functions가 작성한다. 제안 제출/승인은 callable 서버 함수가 처리한다. 공통 알림 생성은 후속 작업이다.
 
 ## 로그인과 초기 설정
 
@@ -37,7 +37,7 @@ groups/{groupId}/photos/{photoId}       사진 메타데이터
 4. createCareGroup 서버 함수가 사용자·그룹·그룹장 멤버십·반려견·할 일을 하나의 트랜잭션으로 저장한다. 저장 성공 후 홈으로 이동한다.
 5. 재시도할 때 이미 생성된 그룹이 있으면 재사용한다. 서버 조회 실패를 신규 사용자로 처리하지 않는다.
 
-서버 데이터를 기준으로 새로고침과 앱 복귀 시 화면을 갱신한다. 실시간 구독은 아직 없다. 공용 사진첩은 Storage에 저장하며 Firestore에는 서버 경로만 기록한다. 초기 반려견 프로필 사진은 기기 보관이다.
+그룹 데이터와 제안 상태는 실시간으로 구독한다. 새로고침은 수동 재연결 용도로 유지한다. 공용 사진첩은 Storage에 저장하며 Firestore에는 서버 경로만 기록한다. 초기 반려견 프로필 사진은 기기 보관이다.
 
 ## 보안 규칙
 
@@ -174,3 +174,13 @@ npx firebase-tools deploy --only firestore:rules --project dogs-dev-f9a4e
 먼저 함수 배포를 확인한 뒤 규칙과 새 APK를 적용한다. 새 규칙은 구버전 앱의 직접 그룹 생성을 막으므로 팀원도 최신 앱을 사용해야 한다. 기존 그룹 조회·돌봄·사진 데이터는 유지된다. API와 검증 절차: [GROUP_INVITES.md](GROUP_INVITES.md).
 
 위임·탈퇴를 사용하는 앱에는 formerMembers 읽기 규칙이 필요하므로 최신 Firestore 규칙과 앱을 함께 적용한다. groupOperations는 서버 전용이다. 종료 그룹의 데이터는 삭제하지 않으며, 재가입·새 그룹 생성은 기존 데이터를 옮기지 않는다.
+
+## 변경 제안 서버 연결
+
+Android의 제안 제출/승인·거절에는 `proposeTodoChange`, `resolveTodoChange`(asia-northeast3)와 현재 firestore.rules가 필요하다. 제안 컬렉션 직접 쓰기는 차단한다. functions의 photos 코드베이스 안에 기존 그룹 함수와 함께 관리한다.
+
+```bash
+npx firebase-tools deploy --project dogs-dev-f9a4e --only functions:photos:proposeTodoChange,functions:photos:resolveTodoChange,firestore:rules
+```
+
+기존 데이터 이전은 필요하지 않다. base가 없는 이전 제안은 승인 시 적용 불가로 처리하며 일정에 덮어쓰지 않는다. Git 커밋·푸시와 Firebase 배포는 별개다.

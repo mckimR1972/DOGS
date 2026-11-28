@@ -61,6 +61,9 @@ fun PrototypeApp(
     onAddTodo: (() -> Unit)? = null,
     onEditTodo: ((String) -> Unit)? = null,
     onManageTodos: (() -> Unit)? = null,
+    onProposeTodo: (() -> Unit)? = null,
+    onReviewChanges: (() -> Unit)? = null,
+    pendingChangeCount: Int = 0,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -173,7 +176,9 @@ fun PrototypeApp(
                         onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
                     1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent,
                         onEditTodo = onEditTodo?.takeIf { isLeader && !cloudBusy },
-                        onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy)
+                        onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy,
+                        onProposeTodo = onProposeTodo?.takeIf { !isLeader }, onReviewChanges = onReviewChanges,
+                        pendingChangeCount = pendingChangeCount)
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
                             Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
@@ -330,13 +335,17 @@ private fun TodoTab(
     petName: (String) -> String?, toggleTask: (String) -> Unit, selectedPet: String,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
     onEditTodo: ((String) -> Unit)?, onManageTodos: (() -> Unit)?, busy: Boolean,
+    onProposeTodo: (() -> Unit)?, onReviewChanges: (() -> Unit)?, pendingChangeCount: Int,
 ) {
     val list: @Composable ColumnScope.() -> Unit = {
         Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
         onManageTodos?.let { TextLink("일정 관리", it, enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onProposeTodo?.let { TextLink("변경 제안하기", it, Modifier.testTag("todo-propose"), enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onReviewChanges?.let { TextLink((if(isLeader) "제안 검토" else "내 제안") + " ($pendingChangeCount)", it,
+            Modifier.testTag("todo-changes"), trailing = DogsIcons.ChevronRight) }
         if (!isLeader) Banner(attention = false, icon = DogsIcons.Info) {
-            Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 준비 중이에요.", style = MaterialTheme.typography.bodyMedium,
+            Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 그룹장이 승인하면 반영돼요.", style = MaterialTheme.typography.bodyMedium,
                 color = DogsTheme.colors.onDoneContainer)
         }
         if (tasks.isEmpty()) EmptyState("등록된 할 일이 없어요",
@@ -367,7 +376,7 @@ private fun TodoTab(
                 }
             }
         }
-        Text(if (cloud) "완료 기록은 날짜별로 그룹에 저장돼요. 다른 사람의 변경은 새로고침으로 확인하세요." else "임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
+        Text(if (cloud) "완료 기록은 날짜별로 그룹에 저장돼요. 다른 가족의 변경은 자동으로 반영돼요." else "임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
             style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         Spacer(Modifier.height(80.dp))
     }
