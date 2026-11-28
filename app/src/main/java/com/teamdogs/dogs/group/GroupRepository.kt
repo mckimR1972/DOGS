@@ -6,6 +6,7 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.teamdogs.dogs.auth.SignedInUser
 import com.teamdogs.dogs.prototype.*
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -15,20 +16,31 @@ interface TodoRepository {
     suspend fun deleteTodo(groupId: String, todoId: String)
 }
 
-interface GroupRepository : TodoRepository {
-    suspend fun load(): GroupSnapshot?
+data class LiveValue<T>(val value: T, val fromCache: Boolean)
+data class GroupUpdate(val snapshot: GroupSnapshot?, val fromCache: Boolean = false, val loading: Boolean = false,
+    val groupId: String? = snapshot?.group?.id)
+
+interface GroupLiveRepository {
+    fun observe(): Flow<GroupUpdate>
     suspend fun saveSetup(state: CareState): GroupSnapshot
+    suspend fun saveDog(dog: Dog)
+    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
+}
+interface CareHistoryRepository {
+    fun observeCareHistory(groupId: String, day: String, timezone: String): Flow<LiveValue<List<CareHistoryItem>>>
+    suspend fun saveCareRecord(record: CareRecord)
+    suspend fun deleteCareRecord(groupId: String, id: String)
+    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
+}
+interface GroupRepository : TodoRepository, GroupLiveRepository, CareHistoryRepository {
+    suspend fun load(): GroupSnapshot?
     suspend fun updateUser(user: User)
     suspend fun submitChange(groupId: String, request: ChangeRequest)
     suspend fun sendRequest(request: CareRequest)
     suspend fun respondRequest(groupId: String, requestId: String, accepted: Boolean)
     suspend fun notifications(): List<Notification>
     suspend fun markNotificationRead(id: String)
-    suspend fun saveDog(dog: Dog)
     suspend fun careHistory(groupId: String, day: String, timezone: String): List<CareHistoryItem>
-    suspend fun saveCareRecord(record: CareRecord)
-    suspend fun deleteCareRecord(groupId: String, id: String)
-    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
 }
 
 class FirestoreGroupRepository(private val account: SignedInUser,
@@ -36,6 +48,10 @@ class FirestoreGroupRepository(private val account: SignedInUser,
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(db.app, "asia-northeast3")) : GroupRepository {
     private val userRef get() = db.document("users/${account.uid}")
     private fun groupRef(id: String) = db.document("groups/$id")
+
+    override fun observe(): Flow<GroupUpdate> = observeGroup(db, account.uid)
+    override fun observeCareHistory(groupId: String, day: String, timezone: String) =
+        observeHistory(db, groupId, day, timezone)
 
     override suspend fun load(): GroupSnapshot? {
         val userDoc = userRef.get(Source.SERVER).awaitGroup()
@@ -136,12 +152,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             .whereLessThan("done_at", end).get(Source.SERVER).awaitGroup().toObjects(CareRecord::class.java)
         val oldTitles = if (logs.any { it.title.isBlank() }) ref.collection("todos").get(Source.SERVER).awaitGroup()
             .toObjects(Todo::class.java).associateBy { it.id } else emptyMap()
-        return (logs.mapNotNull { log -> log.done_at?.let {
-            CareHistoryItem(log.id, log.title.ifBlank { oldTitles[log.todo_id]?.title ?: "완료한 돌봄" },
-                log.dog_id ?: oldTitles[log.todo_id]?.dog_id, log.done_by, it, log.occurrence_day, log.todo_id)
-        } } + manual.mapNotNull { record -> record.done_at?.let {
-            CareHistoryItem(record.id, record.title, record.dog_id, record.done_by, it, day)
-        } }).sortedByDescending { it.performedAt }
+        return mergeCareHistory(logs, manual, oldTitles, day)
     }
     override suspend fun saveCareRecord(record: CareRecord) {
         require(record.done_by == account.uid && record.title.isNotBlank() && record.title.length <= 100)

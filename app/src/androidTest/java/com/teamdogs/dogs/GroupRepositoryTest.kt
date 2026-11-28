@@ -10,6 +10,7 @@ import com.teamdogs.dogs.auth.SignedInUser
 import com.teamdogs.dogs.group.*
 import com.teamdogs.dogs.prototype.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -193,6 +194,84 @@ class GroupRepositoryTest {
         assertTrue(runCatching { repo.updateTodo(old) }.isFailure)
         assertTrue(runCatching { repo.deleteTodo(group.group.id,old.id) }.isFailure)
         memberRepo.deleteTodo(group.group.id,old.id);assertTrue(memberRepo.load()!!.todos.isEmpty())
+    }
+    private suspend fun family(): Pair<Triple<SignedInUser,FirebaseFirestore,FirestoreGroupRepository>,Triple<SignedInUser,FirebaseFirestore,FirestoreGroupRepository>> {
+        val owner=client();val group=owner.third.saveSetup(seed())
+        val invites=FirebaseGroupInviteRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(owner.second.app,"asia-northeast3"))
+        val code=invites.manage(group.group.id,"issue",UUID.randomUUID().toString())!!
+        val member=client();val join=FirebaseGroupInviteRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(member.second.app,"asia-northeast3"))
+        join.join(code.code,join.preview(code.code),"실시간 가족",UUID.randomUUID().toString())
+        return owner to member
+    }
+    private suspend fun StateFlow<GroupUpdate>.awaitSnapshot(predicate:(GroupSnapshot)->Boolean):GroupSnapshot =
+        withTimeout(25_000){first{!it.fromCache && it.snapshot?.let(predicate)==true}.snapshot!!}
+
+    @Test fun twoDifferentAccountsCompleteConcurrentlyProduceOneImmutableLogAndLiveHistory()=runBlocking<Unit> {
+        val (a,b)=family();val group=a.third.load()!!;val todo=group.todos.single()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val left=a.third.observe().stateIn(scope,SharingStarted.Eagerly,GroupUpdate(null,loading=true))
+            val right=b.third.observe().stateIn(scope,SharingStarted.Eagerly,GroupUpdate(null,loading=true))
+            val history=a.third.observeCareHistory(group.group.id,group.day,group.group.timezone)
+                .stateIn(scope,SharingStarted.Eagerly,LiveValue(emptyList(),true))
+            left.awaitSnapshot{it.logs.isEmpty()};right.awaitSnapshot{it.logs.isEmpty()}
+            repeat(5) {
+                val gate=CompletableDeferred<Unit>()
+                val calls=listOf(async(Dispatchers.Default){gate.await();a.third.setCompleted(group.group.id,todo.id,group.day,true)},
+                    async(Dispatchers.Default){gate.await();b.third.setCompleted(group.group.id,todo.id,group.day,true)})
+                gate.complete(Unit);calls.awaitAll()
+                val log=left.awaitSnapshot{it.logs.size==1 && it.logs.single().done_at!=null}.logs.single()
+                assertTrue(log.done_by in listOf(a.first.uid,b.first.uid))
+                assertEquals(log,right.awaitSnapshot{it.logs.singleOrNull()==log}.logs.single())
+                withTimeout(25_000){history.first{!it.fromCache && it.value.size==1 && it.value.single().actor==log.done_by}}
+                // Both retries remain completion requests, never an implicit undo or author/time replacement.
+                a.third.setCompleted(group.group.id,todo.id,group.day,true);b.third.setCompleted(group.group.id,todo.id,group.day,true)
+                assertEquals(log,a.third.load()!!.logs.single())
+                a.third.setCompleted(group.group.id,todo.id,group.day,false)
+                left.awaitSnapshot{it.logs.isEmpty()};right.awaitSnapshot{it.logs.isEmpty()}
+                withTimeout(25_000){history.first{!it.fromCache && it.value.isEmpty()}}
+            }
+        } finally {scope.coroutineContext.job.cancelAndJoin()}
+    }
+    @Test fun remoteScheduleAndManualHistoryChangesRecoverAfterOfflineWithoutRefresh()=runBlocking<Unit> {
+        val (a,b)=family();val group=a.third.load()!!;val old=group.todos.single()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+        try {
+            val updates=b.third.observe().stateIn(scope,SharingStarted.Eagerly,GroupUpdate(null,loading=true))
+            val history=b.third.observeCareHistory(group.group.id,group.day,group.group.timezone)
+                .stateIn(scope,SharingStarted.Eagerly,LiveValue(emptyList(),true))
+            updates.awaitSnapshot{it.todos.singleOrNull()==old}
+            a.third.updateTodo(old.copy(title="수정된 급여",repeat_rule=RepeatRule("weekly",listOf(1,4))))
+            updates.awaitSnapshot{it.todos.singleOrNull()?.title=="수정된 급여" && it.todos.single().repeat_rule.weekdays==listOf(1,4)}
+            b.second.disableNetwork().awaitGroup()
+            withTimeout(25_000){updates.first{it.fromCache}}
+            a.third.saveTodo(old.copy(id="new-live",title="새 일정"))
+            b.second.enableNetwork().awaitGroup()
+            updates.awaitSnapshot{it.todos.size==2 && it.todos.any{t->t.id=="new-live"}}
+            // Use an unambiguously performed time, not the device/server clock boundary.
+            val performed=com.google.firebase.Timestamp(java.util.Date.from(java.time.LocalDate.parse(group.day)
+                .atStartOfDay(java.time.ZoneId.of(group.group.timezone)).toInstant()))
+            val record=CareRecord("live-manual",group.group.id,"함께 간식",null,a.first.uid,performed)
+            a.third.saveCareRecord(record)
+            withTimeout(25_000){history.first{!it.fromCache && it.value.any{r->r.id==record.id}}}
+            a.third.deleteCareRecord(group.group.id,record.id)
+            withTimeout(25_000){history.first{!it.fromCache && it.value.isEmpty()}}
+            a.third.deleteTodo(group.group.id,old.id)
+            updates.awaitSnapshot{it.todos.size==1 && it.todos.single().id=="new-live"}
+        } finally {b.second.enableNetwork().awaitGroup();scope.coroutineContext.job.cancelAndJoin()}
+    }
+    @Test fun liveViewModelDropsDepartedGroupAndReceivesNewMembershipWithoutRefresh()=runBlocking<Unit> {
+        val (_,db,repo)=client();val first=repo.saveSetup(seed())
+        val model=withContext(Dispatchers.Main){GroupViewModel(repo).also{it.start()}}
+        try {
+            withTimeout(25_000){model.state.first{!it.syncing && it.snapshot?.group?.id==first.group.id}}
+            FirebaseGroupMembershipRepository(com.google.firebase.functions.FirebaseFunctions.getInstance(db.app,"asia-northeast3"))
+                .change(first.group.id,"leave",null,true,UUID.randomUUID().toString())
+            withTimeout(25_000){model.state.first{it.initialized && !it.syncing && it.snapshot==null}}
+            val second=repo.saveSetup(seed())
+            withTimeout(25_000){model.state.first{!it.syncing && it.snapshot?.group?.id==second.group.id}}
+            assertNotEquals(first.group.id,model.state.value.snapshot!!.group.id)
+        } finally {withContext(Dispatchers.Main){model.stop()}}
     }
     @Test fun outsiderCannotReadOrReplaceMembership() = runBlocking {
         val (_,_,repo)=client(); val g=repo.saveSetup(seed()); val (other,db,_)=client()

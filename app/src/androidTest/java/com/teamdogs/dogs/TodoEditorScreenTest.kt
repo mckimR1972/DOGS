@@ -93,4 +93,23 @@ class TodoEditorScreenTest {
         compose.onNodeWithTag("task-t").performScrollTo().performClick();assertEquals(1,completed)
     }
 
+    @Test fun liveCompletionUpdatesExistingTodoUiAndSendsExplicitIntent() {
+        val initial=CareState(ready=true,tasks=listOf(CareTask("t","산책","","")))
+        val controller=CareController(object:CareStore {
+            override fun load()=initial
+            override fun save(state:CareState){}
+        },false)
+        val group=GroupSnapshot(User(id="me"),Group(id="g",leader_id="me"),emptyList(),emptyList(),listOf(todo),emptyList(),"2026-11-29")
+        val intents=mutableListOf<Boolean>()
+        compose.setContent { DOGSTheme { PrototypeApp("live-todo-test",false,"",false,{},{},{},controller,
+            cloudGroup=group,onSetTaskCompleted={_,completed->intents+=completed}) } }
+        compose.onNodeWithTag("tab-1").performClick()
+        compose.onNodeWithTag("task-t").performScrollTo().performClick()
+        assertEquals(listOf(true),intents)
+        compose.runOnIdle{controller.restore(initial.copy(tasks=initial.tasks.map{it.copy(done=true)}))}
+        compose.onNodeWithText("1 / 1 완료").performScrollTo().assertExists()
+        compose.runOnIdle{controller.restore(initial)}
+        compose.onNodeWithText("0 / 1 완료").performScrollTo().assertExists()
+    }
+
 }

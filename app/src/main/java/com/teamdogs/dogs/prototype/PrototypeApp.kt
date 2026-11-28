@@ -53,6 +53,7 @@ fun PrototypeApp(
     onSaveSetup: ((String, String, String, String, Set<String>) -> Boolean)? = null,
     setupSaving: Boolean = false, setupError: String? = null, cloudSetup: Boolean = false,
     cloudGroup: GroupSnapshot? = null, onToggleTask: ((String) -> Unit)? = null,
+    onSetTaskCompleted: ((String, Boolean) -> Unit)? = null,
     onCreateTask: ((String, String, String) -> Boolean)? = null, onRefresh: (() -> Unit)? = null,
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
     onInvite: (() -> Unit)? = null,
@@ -73,7 +74,12 @@ fun PrototypeApp(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val state = controller.state
-    val toggleTask = onToggleTask ?: controller::toggle
+    val toggleTask: (String) -> Unit = { id ->
+        if (!cloudBusy) {
+            if (onSetTaskCompleted != null) state.tasks.find { it.id == id }?.let { onSetTaskCompleted(id, !it.done) }
+            else (onToggleTask ?: controller::toggle)(id)
+        }
+    }
     val isLeader = cloudGroup == null || cloudGroup.group.leader_id == cloudGroup.user.id
     if (!state.ready && cloudGroup == null) {
         SetupScreen(state, defaultNickname, accountKey, notificationsEnabled, onRequestNotifications,

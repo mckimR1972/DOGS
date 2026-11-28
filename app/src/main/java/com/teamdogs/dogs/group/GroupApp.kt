@@ -21,49 +21,81 @@ import com.teamdogs.dogs.ui.theme.DogsTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
 import java.util.UUID
 
 data class GroupUiState(val snapshot: GroupSnapshot? = null, val initialized: Boolean = false,
-    val busy: Boolean = false, val error: String? = null)
+    val busy: Boolean = false, val error: String? = null, val syncing: Boolean = true)
 
-class GroupViewModel(private val repository: GroupRepository) : ViewModel() {
+class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupUiState())
     val state = mutable.asStateFlow()
-    init { refresh() }
-    private fun run(action: suspend () -> GroupSnapshot?) {
-        if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, error = null)
-        viewModelScope.launch {
-            try { val result = withTimeout(65_000) { action() }
-                mutable.value = GroupUiState(result, initialized = true)
-            } catch (e: TimeoutCancellationException) {
-                mutable.value = mutable.value.copy(busy = false, error = "서버 응답을 확인하지 못했어요. 새로고침 후 다시 확인해 주세요.")
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                val message = when ((e as? FirebaseFirestoreException)?.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요. 새로고침해 주세요."
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
-                    else -> groupActionError(e)
-                }
-                mutable.value = if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                    GroupUiState(error = message) else mutable.value.copy(busy = false, error = message)
+    private var observation: kotlinx.coroutines.Job? = null
+    private var watchdog: kotlinx.coroutines.Job? = null
+    private var writing = false
+    private var active = false
+
+    fun start() { active = true; if (observation?.isActive != true) refresh() }
+    fun stop() {
+        active = false
+        observation?.cancel(); observation = null; watchdog?.cancel()
+        mutable.value = mutable.value.copy(syncing = true)
+    }
+    fun refresh() {
+        if (!active) return
+        observation?.cancel(); watchdog?.cancel()
+        mutable.value = mutable.value.copy(busy = writing || !mutable.value.initialized, syncing = true, error = null)
+        watchdog = viewModelScope.launch {
+            kotlinx.coroutines.delay(25_000)
+            if (!mutable.value.initialized) mutable.value = mutable.value.copy(busy = writing,
+                error = "서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.")
+        }
+        observation = viewModelScope.launch {
+            repository.observe().retryWhen { error, attempt ->
+                if (error is CancellationException) throw error
+                val denied = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                mutable.value = if (denied) GroupUiState(busy = writing, error = "그룹 소속을 다시 확인하고 있어요.")
+                    else mutable.value.copy(busy = writing, syncing = true, error = "실시간 연결을 다시 시도하고 있어요.")
+                kotlinx.coroutines.delay(minOf(1_000L * (attempt + 1), 10_000L))
+                true
+            }.collect { update ->
+                val previous = mutable.value.snapshot?.takeIf { update.loading && it.group.id == update.groupId }
+                mutable.value = GroupUiState(update.snapshot ?: previous, initialized = !update.loading || previous != null,
+                    busy = writing || (update.loading && previous == null), syncing = update.fromCache || update.loading)
+                if (!update.loading) watchdog?.cancel()
             }
         }
     }
-    fun refresh() = run { repository.load() }
-    fun create(state: CareState) = run { repository.saveSetup(state) }
-    fun toggle(id: String) {
-        val snapshot = mutable.value.snapshot ?: return
-        val completed = snapshot.logs.none { it.todo_id == id }
-        run { repository.setCompleted(snapshot.group.id, id, snapshot.day, completed); repository.load() }
+    private fun write(action: suspend () -> Unit) {
+        if (writing || mutable.value.syncing) return
+        writing = true
+        mutable.value = mutable.value.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutable.value = mutable.value.copy(error = when ((e as? FirebaseFirestoreException)?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요."
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+                    else -> groupActionError(e)
+                })
+            } finally {
+                writing = false; mutable.value = mutable.value.copy(busy = false)
+            }
+        }
     }
-    fun saveDog(dog: Dog) = run { repository.saveDog(dog); repository.load() }
+    fun create(state: CareState) = write { repository.saveSetup(state) }
+    // Intent comes from the displayed row, not a freshly toggled server value.
+    fun complete(groupId: String, day: String, id: String, completed: Boolean) {
+        val snapshot = mutable.value.snapshot ?: return
+        if (snapshot.group.id != groupId || snapshot.day != day) return
+        write { repository.setCompleted(groupId, id, day, completed) }
+    }
+    fun saveDog(dog: Dog) = write { repository.saveDog(dog) }
 }
 
 @Composable
@@ -79,9 +111,13 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val ui by model.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, model) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.refresh() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) model.start()
+            if (event == Lifecycle.Event.ON_STOP) model.stop()
+        }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.start()
+        onDispose { owner.lifecycle.removeObserver(observer); model.stop() }
     }
     val invites = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -176,21 +212,24 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
             trackColor = DogsTheme.colors.divider)
+        if (ui.syncing && ui.error == null) Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
+            Text("연결 확인 중이에요. 최근 저장된 내용을 보고 있어요.", style = MaterialTheme.typography.bodyMedium)
+        }
         ui.error?.let { Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
-            onExit, controller, cloudGroup = snapshot, onToggleTask = model::toggle,
+            onExit, controller, cloudGroup = snapshot, onSetTaskCompleted = { id, completed -> model.complete(snapshot.group.id, snapshot.day, id, completed) },
             onAddTodo = { openTodo(Todo(id = UUID.randomUUID().toString(), group_id = snapshot.group.id,
                 dog_id = snapshot.dogs.firstOrNull()?.id, created_by = account.uid), true) },
             onEditTodo = { id -> snapshot.todos.find { it.id == id }?.let { openTodo(it, false) } },
             onManageTodos = { showTodos = true },
-            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy,
+            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
             albumContent = { PhotoAlbum(photoModel, snapshot) },
             recentPhotosContent = { selected, open -> RecentPhotos(photoModel, snapshot, selected.ifBlank { null }, open) },
             careHistoryContent = { selected, compact ->
-                CareHistorySection(account, snapshot, selected, compact, model::refresh)
+                CareHistorySection(account, snapshot, selected, compact, {})
             })
     }
     if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
@@ -198,8 +237,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     todoTarget?.takeIf { canManageTodos }?.let { target ->
         TodoEditorDialog(target.todo, target.isNew, snapshot.dogs, todoUi,
             onDismiss = { if (!todoUi.saving) todoTarget = null },
-            onSave = { draft -> todoModel.save(snapshot, draft, target.isNew) { todoTarget = null; model.refresh() } },
-            onDelete = { todoModel.delete(snapshot, target.todo) { todoTarget = null; model.refresh() } })
+            onSave = { draft -> if (!ui.syncing) todoModel.save(snapshot, draft, target.isNew) { todoTarget = null } },
+            onDelete = { if (!ui.syncing) todoModel.delete(snapshot, target.todo) { todoTarget = null } })
     }
     if (showInvite && snapshot.group.leader_id == account.uid) GroupInviteDialog(inviteUi,
         { invites.manage(snapshot.group.id, it) }, { showInvite = false })

@@ -30,3 +30,8 @@
 - 위임/탈퇴/종료는 groupOperations 영수증으로 재시도를 처리한다. 재가입 후 과거 탈퇴 요청으로 멤버십을 제거하지 않는다. formerMembers는 표시용 이력일 뿐 권한 근거가 아니다.
 
 - ToDo 편집: TodoRepository.saveTodo(신규), updateTodo(기존 필드 수정), deleteTodo(일정만 삭제)를 사용한다. 수정에서 created_by는 변경하지 않는다. UI와 서버 규칙 모두 현재 그룹장 권한을 확인하며 기존 todoLogs는 유지한다.
+
+- 실시간 조회: GroupLiveRepository.observe()는 사용자 active_group_id → 그룹·멤버·반려견·일정·오늘 todoLogs·formerMembers를 구독한다. 그룹 변경 시 이전 구독을 해제하고 다른 그룹 데이터를 비운다. 같은 그룹 재연결 시 현재 화면을 유지한다.
+- CareHistoryRepository.observeCareHistory(groupId, day, timezone)는 선택 날짜의 todoLogs와 careRecords, 기존 기록 제목 보완용 todos를 구독한다. 날짜 변경/화면 종료 시 이전 구독을 해제한다.
+- fromCache 또는 pending writes 메타데이터가 있으면 최신 서버 상태로 표시하지 않으며, 완료 요청은 연결 확인 후 허용한다. 구독 오류는 자동 재시도, 권한 오류는 기존 그룹 화면을 비운 후 소속 재확인한다. 앱 START/STOP 및 계정 ViewModel 해제에 맞춰 리스너를 관리한다.
+- 완료 요청은 setCompleted(..., completed=true/false)의 명시적 의도다. UI에서 받은 완료 요청을 수신 시점 서버 상태의 반대로 바꾸지 않는다. todoLogs/{todoId}_{occurrenceDay} 트랜잭션과 기존 보안 규칙으로 같은 회차 기록 1개 및 최초 완료자/시각을 유지한다. 데이터 모델·보안 규칙·Functions 배포 변경은 없다.
