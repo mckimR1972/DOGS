@@ -23,7 +23,10 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.util.UUID
 
@@ -32,10 +35,11 @@ data class GroupUiState(val snapshot: GroupSnapshot? = null, val initialized: Bo
 
 class GroupViewModel(private val repository: GroupRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupUiState())
+    private val operations = Mutex()
     val state = mutable.asStateFlow()
     init { refresh() }
     private fun run(action: suspend () -> GroupSnapshot?) {
-        if (mutable.value.busy) return
+        if (!operations.tryLock()) return
         mutable.value = mutable.value.copy(busy = true, error = null)
         viewModelScope.launch {
             try { val result = withTimeout(25_000) { action() }
@@ -51,11 +55,36 @@ class GroupViewModel(private val repository: GroupRepository) : ViewModel() {
                 }
                 mutable.value = if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
                     GroupUiState(error = message) else mutable.value.copy(busy = false, error = message)
+            } finally {
+                operations.unlock()
             }
         }
     }
     fun refresh() = run { repository.load() }
     fun create(state: CareState) = run { repository.saveSetup(state) }
+    suspend fun edit(groupId: String, original: CareTask, title: String, time: String, petId: String) {
+        operations.withLock {
+            val snapshot = mutable.value.snapshot
+            if (snapshot == null || snapshot.group.id != groupId || snapshot.group.leader_id != snapshot.user.id) {
+                throw TodoEditException("그룹장만 할 일을 수정할 수 있어요.")
+            }
+            if (snapshot.todos.none { it.id == original.id }) throw TodoEditException("이미 삭제된 할 일이에요.")
+            mutable.value = mutable.value.copy(busy = true, error = null)
+            try {
+                val saved = withTimeoutOrNull(25_000) { repository.editTodo(groupId, original, title, time, petId) }
+                    ?: throw TodoEditException("저장 결과를 확인하지 못했어요. 다시 시도해 주세요.")
+                val todos = snapshot.todos.map { if (it.id == saved.id) saved else it }
+                mutable.value = mutable.value.copy(snapshot = snapshot.copy(todos = todos))
+            } catch (error: FirebaseFirestoreException) {
+                if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    throw TodoEditException("수정 권한이 변경됐어요. 그룹장 계정인지 확인해 주세요.")
+                }
+                throw error
+            } finally {
+                mutable.value = mutable.value.copy(busy = false)
+            }
+        }
+    }
     fun add(title: String, time: String, petId: String): Boolean {
         val snapshot = mutable.value.snapshot ?: return false
         if (mutable.value.busy || snapshot.group.leader_id != snapshot.user.id || title.isBlank() ||
@@ -147,11 +176,12 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
             onExit, controller, cloudGroup = snapshot, onToggleTask = model::toggle, onCreateTask = model::add,
+            onEditTask = { original, title, time, petId -> model.edit(snapshot.group.id, original, title, time, petId) },
             onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy,
             albumContent = { PhotoAlbum(photoModel, snapshot) },
             recentPhotosContent = { selected, open -> RecentPhotos(photoModel, snapshot, selected.ifBlank { null }, open) },
-            careHistoryContent = { selected, compact ->
-                CareHistorySection(account, snapshot, selected, compact, model::refresh)
+            careHistoryContent = { selected, compact, openTodo ->
+                CareHistorySection(account, snapshot, selected, compact, model::refresh, openTodo)
             })
     }
     editingDog?.let { dog -> DogDialog(dog, onDismiss = { editingDog = null }, onSave = { model.saveDog(it); editingDog = null }) }

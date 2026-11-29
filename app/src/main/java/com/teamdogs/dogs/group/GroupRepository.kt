@@ -19,6 +19,7 @@ interface GroupRepository {
     suspend fun markNotificationRead(id: String)
     suspend fun saveDog(dog: Dog)
     suspend fun saveTodo(todo: Todo)
+    suspend fun editTodo(groupId: String, original: CareTask, title: String, time: String, petId: String): Todo
     suspend fun deleteTodo(groupId: String, todoId: String)
     suspend fun careHistory(groupId: String, day: String, timezone: String): List<CareHistoryItem>
     suspend fun saveCareRecord(record: CareRecord)
@@ -141,6 +142,25 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         groupRef(todo.group_id).collection("todos").document(todo.id).set(todo).awaitGroup()
     }
 
+    override suspend fun editTodo(groupId: String, original: CareTask, title: String, time: String, petId: String): Todo {
+        val group = groupRef(groupId)
+        val ref = group.collection("todos").document(original.id)
+        return db.runTransaction { tx ->
+            if (tx.get(group).getString("leader_id") != account.uid) throw TodoEditException("그룹장만 할 일을 수정할 수 있어요.")
+            val todo = tx.get(ref).toObject(Todo::class.java) ?: throw TodoEditException("이미 삭제된 할 일이에요.")
+            val current = CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty())
+            val updated = current.mergeEdit(original, title, time, petId)
+            val dogId = updated.petId.ifEmpty { null }
+            if (dogId != null && dogId != todo.dog_id && !tx.get(group.collection("dogs").document(dogId)).exists()) {
+                throw TodoEditException("선택한 반려견을 찾을 수 없어요. 대상을 다시 선택해 주세요.")
+            }
+            if (updated != current) {
+                tx.update(ref, mapOf("title" to updated.title, "due_at" to updated.time, "dog_id" to dogId))
+            }
+            todo.copy(title = updated.title, due_at = updated.time, dog_id = dogId)
+        }.awaitGroup()
+    }
+
     override suspend fun deleteTodo(groupId: String, todoId: String) {
         groupRef(groupId).collection("todos").document(todoId).delete().awaitGroup()
     }
@@ -158,8 +178,9 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         val oldTitles = if (logs.any { it.title.isBlank() }) ref.collection("todos").get(Source.SERVER).awaitGroup()
             .toObjects(Todo::class.java).associateBy { it.id } else emptyMap()
         return (logs.mapNotNull { log -> log.done_at?.let {
-            CareHistoryItem(log.id, log.title.ifBlank { oldTitles[log.todo_id]?.title ?: "완료한 돌봄" },
-                log.dog_id ?: oldTitles[log.todo_id]?.dog_id, log.done_by, it, log.occurrence_day, log.todo_id)
+            val legacyTodo = if (log.title.isBlank()) oldTitles[log.todo_id] else null
+            CareHistoryItem(log.id, log.title.ifBlank { legacyTodo?.title ?: "완료한 돌봄" },
+                log.dog_id ?: legacyTodo?.dog_id, log.done_by, it, log.occurrence_day, log.todo_id)
         } } + manual.mapNotNull { record -> record.done_at?.let {
             CareHistoryItem(record.id, record.title, record.dog_id, record.done_by, it, day)
         } }).sortedByDescending { it.performedAt }

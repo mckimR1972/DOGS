@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.firebase.Timestamp
 import com.teamdogs.dogs.auth.SignedInUser
+import com.teamdogs.dogs.prototype.CareTask
 import com.teamdogs.dogs.ui.components.*
 import com.teamdogs.dogs.ui.theme.DogsTheme
 import androidx.compose.foundation.horizontalScroll
@@ -66,7 +67,8 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
     }
     private fun writeError(){mutable.value=mutable.value.copy(saving=false,error="저장을 확인하지 못했어요. 권한과 연결을 확인한 뒤 다시 시도해 주세요.")}
 }
-@Composable fun CareHistorySection(account:SignedInUser,snapshot:GroupSnapshot,petId:String,compact:Boolean,onChanged:()->Unit) {
+@Composable fun CareHistorySection(account:SignedInUser,snapshot:GroupSnapshot,petId:String,compact:Boolean,onChanged:()->Unit,
+                                   onEditTodo: ((CareTask) -> Unit)? = null) {
     val store=remember(account.uid,snapshot.group.id,compact){ViewModelStore()}
     DisposableEffect(store){onDispose{store.clear()}}
     val model=remember(store){ViewModelProvider(store,object:ViewModelProvider.Factory{
@@ -115,6 +117,7 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
             Column(horizontalAlignment=Alignment.End){
                 Text(item.performedAt.toDate().toInstant().atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm")),
                     style=MaterialTheme.typography.labelMedium,color=DogsTheme.colors.textTertiary)
+                CompletedTodoEditAction(snapshot, item, ui.day, compact, !ui.saving, onEditTodo)
                 if(!compact && (item.actor==account.uid || snapshot.group.leader_id==account.uid))
                     TextLink(if(item.todoId==null)"기록 삭제" else "완료 취소",{remove=item},enabled=!ui.saving,
                         color=MaterialTheme.colorScheme.error)
@@ -137,6 +140,18 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
             dismissButton={TextButton(onClick={chooseDay=false}){Text("취소")}})
     }
 }
+@Composable internal fun CompletedTodoEditAction(
+    snapshot: GroupSnapshot, item: CareHistoryItem, selectedDay: String, compact: Boolean,
+    enabled: Boolean, onEdit: ((CareTask) -> Unit)?,
+) {
+    if (compact || onEdit == null || snapshot.group.leader_id != snapshot.user.id || item.todoId == null) return
+    if (item.day != selectedDay || selectedDay != snapshot.day || selectedDay != snapshot.group.today()) return
+    val todo = snapshot.todos.firstOrNull { it.id == item.todoId && it.group_id == snapshot.group.id } ?: return
+    TextLink("반복 일정 수정", {
+        onEdit(CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(), todo.note, done = true))
+    }, enabled = enabled)
+}
+
 @Composable internal fun CareRecordDialog(group:GroupSnapshot,uid:String,selectedDog:String,saving:Boolean,serverError:String?,onDismiss:()->Unit,onSave:(CareRecord)->Unit){
     val now=remember{LocalDateTime.now(ZoneId.of(group.group.timezone))}
     val id=rememberSaveable{UUID.randomUUID().toString()}

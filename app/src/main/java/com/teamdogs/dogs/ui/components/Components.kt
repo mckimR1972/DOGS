@@ -166,13 +166,14 @@ private fun Initial(name: String, bg: Color, fg: Color, size: Dp, modifier: Modi
 
 /** Dog filter chip: 40dp, avatar 32dp, selected = inverse surface. */
 @Composable
-fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, dogId: String? = null) {
+fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, dogId: String? = null,
+            enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     val bg = if (selected) scheme.inverseSurface else scheme.surfaceContainerLowest
     val fg = if (selected) scheme.inverseOnSurface else scheme.onSurfaceVariant
     Row(modifier.heightIn(min = 40.dp).clip(CircleShape).background(bg)
         .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
-        .clickable(role = Role.Tab, onClick = onClick)
+        .clickable(enabled = enabled, role = Role.Tab, onClick = onClick)
         .semantics { stateDescription = if (selected) "선택됨" else "선택 안 됨" }
         .padding(start = if (dogId != null) 4.dp else 16.dp, end = if (dogId != null) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

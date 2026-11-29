@@ -9,7 +9,11 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.teamdogs.dogs.group.validOptionalTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +24,23 @@ import java.util.UUID
 data class Pet(val id: String, val name: String, val photo: String = "")
 data class CareTask(val id: String, val title: String, val time: String, val petId: String,
     val note: String = "", val done: Boolean = false)
+
+class TodoEditException(message: String) : IllegalStateException(message)
+
+internal fun CareTask.mergeEdit(original: CareTask, title: String, time: String, petId: String): CareTask {
+    val name = title.trim()
+    val clock = time.trim()
+    if (name.isEmpty() || name.length > 100) throw TodoEditException("할 일 이름은 1~100자로 입력해 주세요.")
+    if (!validOptionalTime(clock)) throw TodoEditException("시간은 00:00~23:59로 입력해 주세요.")
+    fun merge(before: String, current: String, draft: String): String = when {
+        draft == before -> current
+        current == before || current == draft -> draft
+        else -> throw TodoEditException("다른 곳에서 같은 항목을 수정했어요. 최신 내용을 확인하고 다시 열어 주세요.")
+    }
+    return copy(title = merge(original.title, this.title, name), time = merge(original.time, this.time, clock),
+        petId = merge(original.petId, this.petId, petId))
+}
+
 data class PetPhoto(val id: String, val path: String, val petId: String)
 data class CareState(
     val ready: Boolean = false, val nickname: String = "", val groupName: String = "우리집",
@@ -31,6 +52,7 @@ data class CareState(
 interface CareStore {
     fun load(): CareState?
     fun save(state: CareState)
+    suspend fun saveConfirmed(state: CareState) = save(state)
 }
 
 // Prototype data stays on this device. Each Firebase UID and the demo have separate stores.
@@ -49,18 +71,28 @@ class LocalCareStore(context: Context, key: String) : CareStore {
         }.getOrNull()
     }
     override fun save(state: CareState) {
-        val j = JSONObject().put("ready", state.ready).put("nickname", state.nickname)
+        prefs.edit().putString("state", encode(state)).apply()
+    }
+    override suspend fun saveConfirmed(state: CareState) {
+        withContext(Dispatchers.IO) {
+            if (!prefs.edit().putString("state", encode(state)).commit()) {
+                throw TodoEditException("기기에 저장하지 못했어요. 다시 시도해 주세요.")
+            }
+        }
+    }
+    private fun encode(state: CareState): String =
+        JSONObject().put("ready", state.ready).put("nickname", state.nickname)
             .put("group", state.groupName).put("answer", state.requestAnswer).put("day", state.day)
             .put("pets", JSONArray(state.pets.map { JSONObject().put("id", it.id).put("name", it.name).put("photo", it.photo) }))
             .put("tasks", JSONArray(state.tasks.map { JSONObject().put("id", it.id).put("title", it.title)
                 .put("time", it.time).put("pet", it.petId).put("note", it.note).put("done", it.done) }))
             .put("photos", JSONArray(state.photos.map { JSONObject().put("id", it.id).put("path", it.path).put("pet", it.petId) }))
-        prefs.edit().putString("state", j.toString()).apply()
-    }
+            .toString()
 }
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
 class CareController(private val store: CareStore, val demo: Boolean) {
+    private val editLock = Mutex()
     var state by mutableStateOf(store.load() ?: if (demo) sampleCareState() else CareState())
         private set
     init { refreshDay() }
@@ -75,6 +107,35 @@ class CareController(private val store: CareStore, val demo: Boolean) {
         if (title.isBlank() || !com.teamdogs.dogs.group.validOptionalTime(time.trim()) || (petId.isNotBlank() && state.pets.none { it.id == petId })) return false
         update(state.copy(tasks = state.tasks + CareTask(UUID.randomUUID().toString(), title.trim(), time.trim(), petId)))
         return true
+    }
+    suspend fun editTask(original: CareTask, title: String, time: String, petId: String) {
+        editLock.withLock {
+            withContext(NonCancellable) {
+                while (true) {
+                    val before = state
+                    val current = before.tasks.find { it.id == original.id }
+                        ?: throw TodoEditException("이미 삭제된 할 일이에요.")
+                    val updated = current.mergeEdit(original, title, time, petId)
+                    if (updated.petId.isNotEmpty() && before.pets.none { it.id == updated.petId }) {
+                        throw TodoEditException("선택한 반려견을 찾을 수 없어요. 대상을 다시 선택해 주세요.")
+                    }
+                    val next = before.copy(tasks = before.tasks.map { if (it.id == original.id) updated else it })
+                    try {
+                        store.saveConfirmed(next)
+                    } catch (failure: Exception) {
+                        // SharedPreferences can update its in-memory value before a failed disk commit.
+                        store.save(state)
+                        throw failure
+                    }
+                    if (state === before) {
+                        state = next
+                        break
+                    }
+                    // A completion or a day change arrived during the write. Rebase the draft on it.
+                    store.save(state)
+                }
+            }
+        }
     }
     fun addPhoto(path: String, petId: String) {
         if (state.pets.any { it.id == petId }) update(state.copy(photos = listOf(PetPhoto(UUID.randomUUID().toString(), path, petId)) + state.photos))

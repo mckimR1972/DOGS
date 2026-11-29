@@ -1,6 +1,7 @@
 package com.teamdogs.dogs.prototype
 
 import com.teamdogs.dogs.group.GroupSnapshot
+import com.teamdogs.dogs.group.RepeatRule
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +43,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val TwoColumnWidth = 600.dp
+typealias CareHistoryContent = @Composable (petId: String, compact: Boolean, onEditTodo: ((CareTask) -> Unit)?) -> Unit
 
 @Composable
 fun PrototypeApp(
@@ -56,7 +58,8 @@ fun PrototypeApp(
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
-    careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
+    careHistoryContent: CareHistoryContent? = null,
+    onEditTask: (suspend (original: CareTask, title: String, time: String, petId: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val controller = remember(accountKey) { suppliedController ?: CareController(LocalCareStore(context, accountKey), demo) }
@@ -159,7 +162,11 @@ fun PrototypeApp(
                     0 -> HomeTab(wide, state, tasks, photos, demo, nowMinutes, zone, isLate, petName, toggleTask, cloudGroup != null,
                         selectedPet, careHistoryContent, recentPhotosContent, controller,
                         onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
-                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent)
+                    1 -> key(accountKey, cloudGroup?.group?.id, isLeader) {
+                        TodoTab(wide, tasks, isLeader, isLate, petName, toggleTask, selectedPet,
+                            careHistoryContent, state.pets, cloudGroup, cloudBusy,
+                            onEditTask ?: if (cloudGroup == null) controller::editTask else null)
+                    }
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
                             Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
@@ -198,7 +205,7 @@ private fun ScrollColumn(modifier: Modifier = Modifier, content: @Composable Col
 private fun HomeTab(
     wide: Boolean, state: CareState, tasks: List<CareTask>, photos: List<PetPhoto>, demo: Boolean, nowMinutes: Int, zone: ZoneId,
     isLate: (CareTask) -> Boolean, petName: (String) -> String?, toggleTask: (String) -> Unit, cloud: Boolean,
-    selectedPet: String, careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
+    selectedPet: String, careHistoryContent: CareHistoryContent?,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)?, controller: CareController,
     onOpenTodo: () -> Unit, onOpenPhotos: () -> Unit, onPhoto: (PetPhoto) -> Unit,
 ) {
@@ -241,7 +248,7 @@ private fun HomeTab(
             if (i > 0) ListDivider()
             TaskRowItem(task.time, task.title, petName(task.petId) ?: task.note, false, isLate(task), { toggleTask(task.id) })
         }
-        if (careHistoryContent != null) careHistoryContent(selectedPet, true) else {
+        if (careHistoryContent != null) careHistoryContent(selectedPet, true, null) else {
             val done = tasks.filter { it.done }
             SectionHeader("완료", count = done.size)
             done.forEachIndexed { i, task ->
@@ -311,10 +318,14 @@ private fun NextTaskCard(task: CareTask, pet: String?, late: Boolean, nowMinutes
 
 @Composable
 private fun TodoTab(
-    wide: Boolean, tasks: List<CareTask>, isLeader: Boolean, cloud: Boolean, isLate: (CareTask) -> Boolean,
+    wide: Boolean, tasks: List<CareTask>, isLeader: Boolean, isLate: (CareTask) -> Boolean,
     petName: (String) -> String?, toggleTask: (String) -> Unit, selectedPet: String,
-    careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
+    careHistoryContent: CareHistoryContent?,
+    pets: List<Pet>, group: GroupSnapshot?, busy: Boolean,
+    saveEdit: (suspend (CareTask, String, String, String) -> Unit)?,
 ) {
+    val cloud = group != null
+    var editing by rememberSaveable(stateSaver = EditTaskSaver) { mutableStateOf<CareTask?>(null) }
     val list: @Composable ColumnScope.() -> Unit = {
         Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
@@ -341,10 +352,18 @@ private fun TodoTab(
                     if (i > 0) ListDivider()
                     // In the cloud group a completed task's note carries who completed it (see GroupApp).
                     val note = if (cloud && task.done) null else task.note.ifBlank { null }
-                    TaskRowItem(task.time, task.title, listOfNotNull(petName(task.petId), note).joinToString(", "),
-                        task.done, isLate(task), { toggleTask(task.id) },
-                        doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
-                        toggleTag = "task-${task.id}")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TaskRowItem(task.time, task.title, listOfNotNull(petName(task.petId), note).joinToString(", "),
+                            task.done, isLate(task), { toggleTask(task.id) }, modifier = Modifier.weight(1f),
+                            doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
+                            toggleTag = "task-${task.id}")
+                        if (isLeader && saveEdit != null) {
+                            IconButton(onClick = { editing = task }, enabled = !busy,
+                                modifier = Modifier.testTag("task-edit-${task.id}")) {
+                                Icon(DogsIcons.Edit, "${task.title} 수정", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -352,13 +371,23 @@ private fun TodoTab(
             style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         Spacer(Modifier.height(80.dp))
     }
-    val history: (@Composable ColumnScope.() -> Unit)? = careHistoryContent?.let { content -> { content(selectedPet, false); Spacer(Modifier.height(80.dp)) } }
+    val history: (@Composable ColumnScope.() -> Unit)? = careHistoryContent?.let { content -> {
+        content(selectedPet, false, if (isLeader && saveEdit != null && !busy) ({ task -> editing = task }) else null)
+        Spacer(Modifier.height(80.dp))
+    } }
     if (wide && history != null) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ScrollColumn(Modifier.weight(1f), list)
         ScrollColumn(Modifier.weight(1f), history)
     } else ScrollColumn(Modifier.widthIn(max = 720.dp)) {
         list()
         if (history != null) { ListDivider(); history() }
+    }
+    editing?.let { original ->
+        if (isLeader && saveEdit != null) {
+            val repeat = if (group == null) RepeatRule() else group.todos.firstOrNull { it.id == original.id }?.repeat_rule
+            EditTaskDialog(original, pets, repeat,
+                onDismiss = { editing = null }, onSave = saveEdit)
+        }
     }
 }
 

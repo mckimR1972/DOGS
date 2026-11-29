@@ -10,6 +10,7 @@ import com.teamdogs.dogs.auth.SignedInUser
 import com.teamdogs.dogs.group.*
 import com.teamdogs.dogs.prototype.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -27,10 +28,11 @@ class GroupRepositoryTest {
             FirebaseOptions.Builder().setProjectId("demo-dogs-onboarding").setApplicationId("1:1234567890:android:dogs")
                 .setApiKey("fake-api-key").build(), "group-test-${UUID.randomUUID()}")
         apps += app
-        val auth = FirebaseAuth.getInstance(app); auth.useEmulator("10.0.2.2",9099)
+        val host = if (InstrumentationRegistry.getArguments().getString("loopbackEmulator") == "true") "127.0.0.1" else "10.0.2.2"
+        val auth = FirebaseAuth.getInstance(app); auth.useEmulator(host,9099)
         val db = FirebaseFirestore.getInstance(app)
         db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
-        db.useEmulator("10.0.2.2",8080); databases += db
+        db.useEmulator(host,8080); databases += db
         Tasks.await(auth.signInAnonymously(),20,TimeUnit.SECONDS)
         val user=SignedInUser("테스트 보호자","",auth.currentUser!!.uid)
         return Triple(user,db,FirestoreGroupRepository(user,db))
@@ -86,6 +88,88 @@ class GroupRepositoryTest {
         repo.deleteTodo(group.group.id,"common")
         assertEquals(1,repo.load()!!.todos.size)
     }
+
+    @Test fun leaderEditsExistingTodoWithoutChangingHistory() = runBlocking {
+        val (_, _, repo) = client()
+        val created = repo.saveSetup(seed())
+        val group = created.group.id
+        val todo = created.todos.single()
+        val original = CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty())
+        repo.setCompleted(group, todo.id, created.day, true)
+        val logs = repo.load()!!.logs
+        assertEquals(original.title, logs.single().title)
+        val latest = todo.copy(note = "줄 챙기기", repeat_rule = RepeatRule("weekly", listOf(1, 4)))
+        repo.saveTodo(latest)
+
+        val newTitle = "긴 산책".repeat(15)
+        val expected = latest.copy(title = newTitle, due_at = "", dog_id = null)
+        assertEquals(expected, repo.editTodo(group, original, newTitle, "", ""))
+        assertEquals(expected, repo.editTodo(group, original, newTitle, "", ""))
+        val reloaded = repo.load()!!
+        assertEquals(expected, reloaded.todos.single())
+        assertEquals(logs, reloaded.logs)
+        assertEquals(todo.dog_id, logs.single().dog_id)
+    }
+
+    @Test fun staleEditCannotOverwriteOrRecreateTodo() = runBlocking {
+        val (_, _, repo) = client()
+        val created = repo.saveSetup(seed())
+        val group = created.group.id
+        val todo = created.todos.single()
+        val original = CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty())
+        repo.editTodo(group, original, "변경된 이름", original.time, original.petId)
+        val updated = repo.editTodo(group, original, original.title, "15:10", original.petId)
+        assertEquals(todo.copy(title = "변경된 이름", due_at = "15:10"), updated)
+        val conflict = runCatching { repo.editTodo(group, original, "서로 다른 이름", "", "") }.exceptionOrNull()
+        assertTrue("conflict: $conflict", conflict is TodoEditException)
+        assertEquals(updated, repo.load()!!.todos.single())
+
+        repo.deleteTodo(group, original.id)
+        val deleted = runCatching { repo.editTodo(group, original, "다시 수정", "", "") }.exceptionOrNull()
+        assertTrue("deleted: $deleted", deleted is TodoEditException)
+        assertTrue(repo.load()!!.todos.isEmpty())
+    }
+
+    @Test fun commonCompletionKeepsItsTargetAlongsideLegacyLogs() = runBlocking {
+        val (user, db, repo) = client()
+        val created = repo.saveSetup(seed())
+        val group = created.group.id
+        val legacy = created.todos.single()
+        val legacyId = logId(legacy.id, created.day)
+        Tasks.await(db.document("groups/$group/todoLogs/$legacyId").set(mapOf("id" to legacyId,
+            "todo_id" to legacy.id, "done_by" to user.uid, "done_at" to FieldValue.serverTimestamp(),
+            "occurrence_day" to created.day)), 15, TimeUnit.SECONDS)
+        val common = legacy.copy(id = "common", title = "함께 산책", dog_id = null)
+        repo.saveTodo(common)
+        repo.setCompleted(group, common.id, created.day, true)
+        repo.editTodo(group, CareTask(common.id, common.title, common.due_at, ""), "개별 산책",
+            common.due_at, created.dogs.single().id)
+
+        val history = repo.careHistory(group, created.day, created.group.timezone).associateBy { it.todoId }
+        assertEquals(legacy.dog_id, history.getValue(legacy.id).dogId)
+        assertEquals(common.title, history.getValue(common.id).title)
+        assertNull(history.getValue(common.id).dogId)
+    }
+
+    @Test fun groupViewModelPublishesOnlySuccessfulEdits() = runBlocking {
+        val (_, _, repo) = client()
+        val created = repo.saveSetup(seed())
+        val group = created.group.id
+        val model = GroupViewModel(repo)
+        val loaded = withTimeout(25_000) { model.state.first { it.initialized } }
+        val todo = loaded.snapshot!!.todos.single()
+        val original = CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty())
+        model.edit(group, original, "오후 산책", "15:00", "")
+        val confirmed = model.state.value
+        val confirmedTodos = requireNotNull(confirmed.snapshot).todos
+        assertFalse(confirmed.busy)
+        assertEquals(todo.copy(title = "오후 산책", due_at = "15:00", dog_id = null), confirmedTodos.single())
+        assertEquals(confirmedTodos, repo.load()!!.todos)
+        val conflict = runCatching { model.edit(group, original, "오전 산책", "09:00", original.petId) }.exceptionOrNull()
+        assertTrue("conflict: $conflict", conflict is TodoEditException)
+        assertEquals(confirmed, model.state.value)
+    }
+
     @Test fun optionalTimeAndCareHistoryRoundTrip() = runBlocking {
         val (user,_,repo)=client();val g=repo.saveSetup(seed())
         repo.saveTodo(Todo("untimed",g.group.id,null,"빗질",RepeatRule(),"",user.uid))
