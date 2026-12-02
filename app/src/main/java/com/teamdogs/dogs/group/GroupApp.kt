@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.group
 
+import com.teamdogs.dogs.push.*
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -101,7 +104,8 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
 
 @Composable
 fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit,
-    onTestNotification: () -> Unit, onExit: () -> Unit) {
+    onTestNotification: () -> Unit, onExit: () -> Unit,
+    pendingPush: PushTarget? = null, onPushConsumed: () -> Unit = {}) {
     val context = LocalContext.current.applicationContext
     val modelStore = remember(account.uid) { ViewModelStore() }
     DisposableEffect(modelStore) { onDispose { modelStore.clear() } }
@@ -134,6 +138,15 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     var entry by rememberSaveable(account.uid) { mutableStateOf("choose") }
     var showInvite by remember { mutableStateOf(false) }
     val snapshot = ui.snapshot
+    LaunchedEffect(account.uid,snapshot?.group?.id,ui.syncing,ui.initialized) {
+        if(ui.initialized && !ui.syncing)PushManager.get(context).updateGroup(account.uid,snapshot?.group?.id)
+    }
+    LaunchedEffect(pendingPush,ui.initialized,snapshot?.group?.id,ui.syncing) {
+        if(pendingPush!=null && ui.initialized && !ui.syncing && (pendingPush.uid!=account.uid || snapshot==null)) {
+            android.widget.Toast.makeText(context,"현재 계정·그룹에서 열 수 없는 알림이에요.",android.widget.Toast.LENGTH_SHORT).show()
+            onPushConsumed()
+        }
+    }
     LaunchedEffect(snapshot?.group?.id) {
         if (snapshot != null) entry = "choose"
         showInvite = false
@@ -240,14 +253,25 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     var noticeInfo by remember(accountKey){mutableStateOf<String?>(null)}
     fun openRequests(){careModel.clearMessage();careListReceived=true;carePage="list";careSelected=null}
     fun openNotification(notice:Notification){
-        careModel.read(notice)
         if(notice.group_id!=snapshot.group.id){noticeInfo="이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.";return}
+        careModel.read(notice)
         when(notice.type){
             "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
             "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
             "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()}\n${todo.note}"}?:run{noticeInfo="이미 삭제된 일정이에요."}
             else -> noticeInfo="${notice.title}\n${notice.body}"
         }
+    }
+    LaunchedEffect(pendingPush,accountKey,ui.syncing,careUi.syncing) {
+        val target=pendingPush ?: return@LaunchedEffect
+        if(ui.syncing || careUi.syncing || target.uid!=account.uid)return@LaunchedEffect
+        try {
+            val notice=FirebaseFirestore.getInstance().document("users/${account.uid}/notifications/${target.notificationId}")
+                .get(Source.SERVER).awaitGroup().toObject(Notification::class.java)
+            if(notice==null)noticeInfo="알림을 찾을 수 없어요." else openNotification(notice.copy(id=target.notificationId))
+            onPushConsumed()
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){carePage="notifications";noticeInfo="알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.";onPushConsumed()}
     }
     var editingDog by remember { mutableStateOf<Dog?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -274,6 +298,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
+            pushSettingsContent = { PushSettings() },
             albumContent = { PhotoAlbum(photoModel, snapshot) },
             recentPhotosContent = { selected, open -> RecentPhotos(photoModel, snapshot, selected.ifBlank { null }, open) },
             careHistoryContent = { selected, compact ->

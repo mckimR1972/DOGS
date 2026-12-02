@@ -24,7 +24,7 @@
 - 한 사람당 한 그룹. createCareGroup/joinCareGroup만 users.active_group_id와 members를 변경한다. 프로필 수정은 name/profile_img만 갱신한다.
 - 초대 관리 callable은 현재 그룹장만 호출 가능하다. 그룹 문서의 invite_code는 null 유지, 별도 서버 전용 groupInvites/inviteCodeIndex 사용.
 - 그룹 멤버의 표시용 이름은 members.display_name 사용. 개인정보가 있는 users 컬렉션을 가족에게 공개하지 않는다.
-- FCM은 미구현이며 위임·탈퇴는 changeGroupMembership으로 처리한다. 상세 API는 GROUP_INVITES.md 참고.
+- FCM은 배포·실제 수신·클릭 검증 완료 상태이며 위임·탈퇴는 changeGroupMembership으로 처리한다. 상세 API는 GROUP_INVITES.md 참고.
 
 - 마지막 그룹장 탈퇴는 확인 후 그룹 종료(접근 차단, 서버 데이터 보관). 활성 가족 그룹의 탈퇴는 기록·사진을 유지한다. 데이터 이동/종료 그룹 복원/영구 삭제 UI는 제공하지 않는다.
 - 위임/탈퇴/종료는 groupOperations 영수증으로 재시도를 처리한다. 재가입 후 과거 탈퇴 요청으로 멤버십을 제거하지 않는다. formerMembers는 표시용 이력일 뿐 권한 근거가 아니다.
@@ -38,7 +38,7 @@
 
 - 변경 제안: TodoChangeRepository.propose(ChangeSubmission) → proposeTodoChange(groupId, requestId, todoId, base, payload, reason), resolve(groupId, request, approve) → resolveTodoChange(groupId, requestId, todoId, decision=approve/reject). 응답은 status다.
 - 변경 제안 문서는 callable만 작성한다. 멤버의 검증된 원본과 제안을 저장하고 현재 그룹장 승인 시 원본 일치/반려견/제안자 소속을 재검사한다. 승인·Todo 업데이트는 한 트랜잭션이다. 거절은 Todo를 건드리지 않는다. 종료 상태 재시도로 적용/시각을 덮어쓰지 않는다.
-- GroupSnapshot.changes를 실시간 구독한다. 앱은 현재 역할에 맞는 제안/검토 진입을 제공하며 제출·결정 중 중복 동작을 차단한다. 제안함과 공통 알림함에 결과를 표시하며 FCM은 후속 기능이다.
+- GroupSnapshot.changes를 실시간 구독한다. 앱은 현재 역할에 맞는 제안/검토 진입을 제공하며 제출·결정 중 중복 동작을 차단한다. 제안함과 공통 알림함에 결과를 표시하며 FCM은 배포·실제 수신·클릭 검증 완료 상태다.
 
 ## 돌봄 요청·공통 알림 계약
 
@@ -46,3 +46,7 @@
 - 기존 GroupRepository.sendRequest/respondRequest도 새 callable로 연결한다. 요청 문서 직접 쓰기는 허용하지 않는다.
 - Todo 업데이트에는 updated_by=계정 UID가 필요하며 부분 update를 사용해 서버 전용 last_change_request_id를 보존한다.
 - API·문서 필드·알림 이벤트·경쟁 처리: [CARE_REQUESTS.md](CARE_REQUESTS.md). 서버 함수와 규칙 배포 상태는 PROTOTYPE_TESTING.md에서 확인한다.
+
+## FCM 연결
+
+기존 개인 알림 문서 생성 → 기기별 푸시 발송을 추가한다. 기기 등록/해제는 callable 전용이고 토큰·설치 소유권·전송 상태는 클라이언트에 공개하지 않는다. 10분 유효시간과 계정/연결별 중복 방지를 적용한다. [FCM_PUSH.md](FCM_PUSH.md)를 참고한다. 실제 서버 배포와 FCM 발송을 확인했다. 실제 수신·클릭·읽음 검증 결과는 테스트 기록을 참고한다. ToDo 시간 알림은 미구현이다.

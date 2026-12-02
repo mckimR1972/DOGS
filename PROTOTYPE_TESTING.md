@@ -13,7 +13,7 @@
 7. 사진첩에서 사진 선택 → 썸네일·상세 표시 → 앱 재실행 후 사진 보관을 확인한다. 공용 사진첩은 서버에 저장되며 초기 반려견 프로필 사진은 기기 전용이다.
 8. 알림 켜기에서 OS 권한을 요청하고 테스트 알림을 확인한다. 거절해도 앱을 사용할 수 있다. 테스트 알림은 예약 알림이나 FCM이 아니다.
 
-초대 코드로 가입하면 기존 그룹을 공유한다. 그룹장 위임·탈퇴는 그룹 관리에서 지원한다. 제안 승인 UI, FCM 발송은 아직 연결하지 않았다. 다른 계정은 자동으로 같은 그룹에 들어가지 않으며 초대 가입이 필요하다.
+초대 코드로 가입하면 기존 그룹을 공유한다. 그룹장 위임·탈퇴는 그룹 관리에서 지원한다. 제안 승인 UI와 FCM 발송을 연결했다. 실제 배포·수신 범위는 아래 최신 검증 기록을 참고한다. 다른 계정은 자동으로 같은 그룹에 들어가지 않으며 초대 가입이 필요하다.
 
 ## 샘플 체험
 
@@ -210,3 +210,40 @@ Google 계정 선택·추가 인증 화면은 Google/Android가 제공한다. �
 - 실제 callable 4개에 인증 없는 빈 요청을 전송해 모두 HTTP 401 / UNAUTHENTICATED 차단을 확인했다. 최초 Python 점검은 로컬 CA 인증서 문제로 실패하여 정상 TLS 검증을 사용하는 Node로 확인했다. 실제 계정 데이터는 생성/수정하지 않았으며 계정 간 전체 사용자 흐름 검증은 별도다.
 - 기존 검증: 서버 단위 11개 및 로컬 요청·알림 통합 29개 통과. 실제 서버에서 10분 장애를 인위적으로 발생시키지는 않았다. 기존 Git HEAD b892ab3cb31e46663a1e7bda2fc59389d34b0128을 유지했으며 커밋·푸시는 하지 않았다.
 - 배포 로그: /tmp/dogs-care-ten-minute-deploy.log. 실제 함수 상태 조회: /tmp/dogs-care-deployed-functions.json.
+
+
+## 기존 알림함 FCM 연결 로컬 검증 (2026-11-29)
+
+- 기기 등록/해제 callable 2개와 개인 알림 생성 트리거 1개를 추가했다. 현재 소속·기기 연결·읽음·만료·검토 역할을 확인하며 사용자/기기별 전송 상태로 성공한 기기의 재전송을 막는다. FCM 발송은 트랜잭션 밖에서 수행한다.
+- Android에 FCM SDK·수신 서비스, 사용자별/기기별 푸시 스위치, 계정/그룹/연결/만료 검사, 알림별 PendingIntent 및 기존 상세 화면 연결을 구현했다. 본문을 푸시 payload에 담지 않고 일반 안내만 표시한다. 원문은 클릭 후 서버에서 조회한다.
+- 앱·AndroidTest APK 빌드 성공. JVM 단위 검사 62개 통과(실패/오류/건너뜀 0), 신규 수신 정책 검사 5개 포함. 서버 기존 단위 검사 11개 통과.
+- auth/Firestore 로컬 demo 프로젝트에서 FCM 대체 송신기를 사용하는 통합 검사 32개 통과. 다른 설치/계정의 탈취 차단, 잘못된 입력, 서버 전용 경로 접근 차단, 등록 순서·로그아웃 경쟁·토큰 교체, 읽음/소속/그룹장 변경/만료 차단, 기기별 부분 실패·동시 발송·중복·무효 토큰 정리를 포함한다. 기존 Firestore 보안 규칙 66개도 통과했다.
+- 독립 API 34 AVD에서 Android 검사 17개 모두 통과(156.516초): 새 알림 표시/중복/클릭 대상 3개, 새 설정 화면 2개, 기존 알림함 10개, 그룹 탭 2개. 실제 Firebase 계정은 사용하지 않았다.
+- 최초 빌드는 기존 build 아래 중복 ` 2.class` 파일 때문에 실패했다. clean 후 성공했다. 테스트 시각을 등록 이전으로 만든 두 초기 서버 실행은 실패했으며 등록 후 고정 시각으로 수정한 최종 검사에서 통과했다. 테스트 수신 코드 추가 중 구버전 메인 산출물을 참조한 테스트 빌드도 최종 재빌드로 해결했다.
+- 새 함수 3개의 소스 메타데이터를 로컬에서 읽어 callable/Firestore 경로, asia-northeast3, retry 설정을 확인했다. 실제 서버 배포·FCM 네트워크 전달·실제 두 계정의 푸시 클릭 흐름은 아직 확인하지 않았다. 로컬 에뮬레이터에서 실제 FCM 발송은 차단한다.
+- ToDo 시간 알림은 이번 범위가 아니다. 커밋·푸시·Firebase 배포는 하지 않았다. 사용자 Pixel 8의 로그인 상태·앱 데이터는 변경하지 않았다.
+
+재현:
+
+```bash
+npm --prefix functions test
+npx firebase-tools emulators:exec --project demo-dogs-onboarding --only auth,firestore 'node functions/test/push.integration.cjs && node tests/firestore-rules.mjs'
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+```
+
+Android 검사는 독립 테스트 기기에 앱/테스트 APK를 `install -r`로 설치하고 POST_NOTIFICATIONS 권한을 허용한 뒤 `PushNotificationTest,PushSettingsScreenTest,CareInboxScreenTest,GroupTabIntegrationTest`를 직접 계측 실행했다. 기존 사용자 기기의 앱을 제거하는 connectedDebugAndroidTest는 사용하지 않았다. 로그는 `/tmp/dogs-push-final-server.log`, `/tmp/dogs-push-android-tests.log`, `/tmp/dogs-push-verified-build3.log`에 남겼다. 배포 후 확인 절차는 [FCM_PUSH.md](FCM_PUSH.md)를 참고한다.
+
+테스트용 수신 저장소를 실제 기기 등록 설정과 별도 이름으로 분리한 뒤 최종 앱/테스트 APK 빌드와 JVM 62개를 재확인했고, Android 알림 표시 3개도 단독 재실행하여 모두 통과했다(0.821초). 테스트 종료 후 DOGS_Push_Test 임시 AVD와 등록 파일을 제거했다. 기존 Pixel 8은 계속 유지했다.
+
+## FCM 실제 배포·수신 검증 (2026-11-29)
+
+- dogs-dev-f9a4e에 registerPushDevice, unregisterPushDevice, onInboxNotificationCreated 및 Firestore 규칙을 배포했다. CLI Deploy complete와 함수 3개 ACTIVE(asia-northeast3, Node.js 22), 트리거 retry 설정을 확인했다. 원래 이벤트/알림 생성부터 10분 처리 제한을 포함한다.
+- Pixel 8의 앱을 install -r로 업데이트하고 알림 권한을 허용했다. 로그인·그룹·일정·사진 데이터를 유지했다. 실제 기기 등록 및 FCM 토큰 재발급 후 callable 재등록 검사가 통과했다.
+- 현재 계정의 활성 기기가 한 대임을 확인한 뒤 본인 notifications에 fcm-smoke- 접두사의 임시 todo_changed 알림을 생성했다. 기존 ToDo는 참조만 하고 수정하지 않았다. 실제 Firestore 생성 트리거 → Firebase Admin Messaging → Android FirebaseMessagingService 경로로 확인했다. 로컬 테스트 알림 버튼이나 수신 함수를 직접 호출한 검사가 아니다.
+- 최초 두 전송은 서버 sent였지만 기기 수신이 확인되지 않았다. System UI ANR 및 Google Play 서비스의 content provider 시간 초과/반복 종료 로그를 관찰했다. 데이터 유지 재시작과 토큰 재발급·재등록 후 새 알림에서 수신에 성공했다. 어느 복구 조치가 단독 원인이었는지는 분리 검증하지 않았다.
+- 성공한 새 알림의 서버 sent와 기기의 동일 알림 ID 수신 기록을 대조했다. 앱을 홈 화면 뒤로 보낸 상태에서 Android 알림창에 DOGS 가족 소식이 표시됐다. 실제 알림을 눌러 앱의 돌봄 소식 창에서 아침 급여, 08:30, 매일 상세를 확인했다. 동일 알림의 Firestore is_read=true도 확인했다.
+- 임시 알림 3개와 각 전송 기록만 정리했다. 실제 일정·사진·계정·멤버는 삭제하지 않았다. 토큰 재등록 진단 테스트는 1개 통과했으며 임시 소스를 /tmp/LivePushRegistrationTest.kt에 보관한 뒤 프로젝트에서 제거했다. 일반 테스트에 실제 계정 변경 검사를 추가하지 않았다.
+- 진단 APK의 최초 빌드는 기존 산출물의 PushNotificationTest 2.dex 중복으로 실패했다. 임시 buildDirectory에서 다시 빌드해 성공했다. 번호가 붙은 Firebase 로컬 로그도 Git에 포함되지 않도록 .gitignore를 보완했다.
+- 증거 로그: /tmp/dogs-fcm-deploy.log, /tmp/dogs-fcm-functions.json, /tmp/dogs-fcm-live-registration-final.log. 수신/상세 화면: /tmp/dogs-fcm-confirmed.png, /tmp/dogs-fcm-detail-confirmed.png.
+- 한 계정/한 에뮬레이터의 실제 FCM 전달·클릭 검증이다. 두 실제 가족 계정의 요청·응답 전체 흐름, 여러 실기기·제조사 절전 조건, 실제 기기 로그아웃 후 늦은 메시지는 추가 회귀 대상이다. 관련 정책의 로컬 자동 검사와 구분한다. ToDo 시간 알림은 아직 미구현이다.
+- Git HEAD 25bfdfb를 유지했다. 커밋·푸시는 하지 않았다.

@@ -69,6 +69,7 @@ fun PrototypeApp(
     onOpenNotifications: (() -> Unit)? = null,
     unreadNotifications: Int = 0,
     receivedRequestsContent: (@Composable () -> Unit)? = null,
+    pushSettingsContent: (@Composable () -> Unit)? = null,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -198,7 +199,7 @@ fun PrototypeApp(
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
                             onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
-                            onManageGroup = onManageGroup, busy = cloudBusy)
+                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent)
                     }
                 }
             }
@@ -407,6 +408,7 @@ private fun ColumnScope.GroupTab(
     onRequestNotifications: () -> Unit, onTestNotification: () -> Unit, onEditDog: ((String) -> Unit)?,
     controller: CareController, onExit: () -> Unit, onInvite: () -> Unit,
     onManageGroup: (() -> Unit)?, busy: Boolean,
+    pushSettingsContent: (@Composable () -> Unit)? = null,
 ) {
     val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
         else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
@@ -467,7 +469,8 @@ private fun ColumnScope.GroupTab(
         SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
         TextLink("테스트 알림 보내기", onTestNotification)
     }
-    Text("가족 소식은 상단 알림함에서 확인해 주세요. 휴대폰 푸시와 시간 알림은 아직 지원하지 않아요.",
+    pushSettingsContent?.invoke()
+    Text("가족 소식은 상단 알림함에서도 확인할 수 있어요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     ListDivider(Modifier.padding(top = 8.dp))
     TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp),

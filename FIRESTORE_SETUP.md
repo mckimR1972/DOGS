@@ -196,3 +196,7 @@ npx firebase-tools deploy --project dogs-dev-f9a4e --only functions:photos:sendC
 서버 트리거는 현재 프로젝트의 기본 Firestore 데이터베이스에 연결한다. 별도 FCM 토큰·발송 설정은 이번 범위에 없다. 데이터 구조와 검증 방법은 [돌봄 요청·알림](CARE_REQUESTS.md), 배포/검증 결과는 [테스트 기록](PROTOTYPE_TESTING.md)을 참고한다.
 
 2026-11-29 사용자 승인으로 위 함수 8개와 Firestore 규칙을 dogs-dev-f9a4e에 배포했다. 실제 함수 8개 모두 ACTIVE 상태이며 백그라운드 트리거 4개의 retry 설정을 확인했다. 이벤트 발생 후 10분 이상이면 DB 작업 없이 성공 반환하는 코드가 적용됐다. 함수 코드가 시작되지 못하는 장애까지 10분에 강제 종료하는 설정은 아니다. CLI가 요구하는 --force는 이 재시도 정책의 명시적 승인 후 사용했다. 최신 앱으로 실제 계정 간 요청·수락·알림을 확인할 수 있다.
+
+## 기존 알림함 FCM 연결
+
+`registerPushDevice`, `unregisterPushDevice`, `onInboxNotificationCreated` 함수 3개와 pushDevices/pushTokenIndex/pushDeliveries의 서버 전용 규칙이 추가됐다. 2026-11-29 dogs-dev-f9a4e에 배포했고 새 함수 3개 모두 ACTIVE 및 규칙 게시를 확인했다. 배포 명령·기기 연결·검증 범위는 [FCM_PUSH.md](FCM_PUSH.md)를 참고한다. ToDo 시간 알림 스케줄러는 아직 없다.

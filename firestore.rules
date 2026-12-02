@@ -23,6 +23,10 @@ service cloud.firestore {
     function optionalDog(gid, id) {
       return id == null || (id is string && existsAfter(/databases/$(database)/documents/groups/$(gid)/dogs/$(id)));
     }
+    // Device tokens, ownership secrets and push delivery state are server-only.
+    match /pushDevices/{id} { allow read, write: if false; }
+    match /pushTokenIndex/{id} { allow read, write: if false; }
+    match /pushDeliveries/{id} { allow read, write: if false; }
     match /groupInvites/{id} { allow read, write: if false; }
     match /inviteCodeIndex/{id} { allow read, write: if false; }
     match /groupOperations/{id} { allow read, write: if false; }

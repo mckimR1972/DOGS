@@ -38,7 +38,7 @@ CareInboxViewModel은 그룹별로 요청, 개인 알림, 읽지 않은 알림 �
 
 ## 적용 범위
 
-앱 내 알림까지 구현한다. FCM 푸시, ToDo 시간 도래 알림, OS 알림 권한/토큰 연결은 후속 작업이며 이번에 발송하지 않는다. 테스트는 로컬 demo-dogs-onboarding 에뮬레이터로 진행한다. 실제 Firebase 반영에는 아래 함수와 최신 보안 규칙 배포가 별도로 필요하다. 기존 계정·일정·사진을 삭제/이전하지 않는다.
+이 문서는 앱 내 알림 계약을 다룬다. 기존 알림함의 FCM 연결과 서버 배포·실제 발송을 확인했다. 실제 수신·클릭·읽음 검증 결과는 [FCM_PUSH.md](FCM_PUSH.md)를 참고한다. ToDo 시간 도래 알림은 미구현이다. 테스트는 로컬 demo-dogs-onboarding 에뮬레이터로 진행한다. 실제 Firebase 반영에는 아래 함수와 최신 보안 규칙 배포가 별도로 필요하다. 기존 계정·일정·사진을 삭제/이전하지 않는다.
 
 배포 함수: sendCareRequest, respondCareRequest, onCareTodoWritten, onCareLogCreated, onCareMemberLeft, onCareLeaderChanged, proposeTodoChange, resolveTodoChange. Functions 코드베이스는 photos, 리전은 asia-northeast3다. 앱과 규칙을 함께 업데이트해야 한다. 이전 앱의 ToDo 수정은 updated_by가 없어 거절될 수 있다.
 

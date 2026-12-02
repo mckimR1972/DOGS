@@ -1,0 +1,24 @@
+package com.teamdogs.dogs
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.teamdogs.dogs.push.*
+import com.teamdogs.dogs.ui.theme.DOGSTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.Assert.assertEquals
+class PushSettingsScreenTest {
+ @get:Rule val compose=createComposeRule()
+ @Test fun familyPushCanBeDisabledWithoutRemovingInboxMessage() {
+   compose.setContent {var enabled by remember {mutableStateOf(true)};DOGSTheme {PushSettingsContent(PushSettingsState(enabled,"알림함은 계속 사용할 수 있어요."),{enabled=it},{})}}
+   compose.onNodeWithTag("family-push-toggle").assertIsOn().performClick().assertIsOff()
+   compose.onNodeWithText("알림함은 계속 사용할 수 있어요.").assertIsDisplayed()
+ }
+ @Test fun registrationFailureOffersRetryAndTimeReminderIsNotPromised() {
+   var retries=0
+   compose.setContent {DOGSTheme {PushSettingsContent(PushSettingsState(true,"인터넷 연결을 확인해 주세요."),{},{retries++})}}
+   compose.onNodeWithText("푸시 연결 다시 확인").performClick()
+   compose.runOnIdle {assertEquals(1,retries)}
+   compose.onNodeWithText("ToDo 시간 알림은 다음 단계에서 연결돼요.").assertIsDisplayed()
+ }
+}
