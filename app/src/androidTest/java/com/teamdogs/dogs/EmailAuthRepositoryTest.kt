@@ -30,7 +30,7 @@ class EmailAuthRepositoryTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("authEmulator") == "true")
         val app = FirebaseApp.initializeApp(InstrumentationRegistry.getInstrumentation().targetContext,
             FirebaseOptions.Builder().setProjectId("demo-dogs-onboarding")
-                .setApplicationId("1:1234567890:android:dogs").setApiKey("fake-api-key").build(),
+                .setApplicationId("1:1234567890:android:dogs").setApiKey("A".repeat(39)).build(),
             "email-test-${UUID.randomUUID()}")
         val auth = FirebaseAuth.getInstance(app)
         auth.useEmulator("10.0.2.2", 9099)
@@ -39,6 +39,7 @@ class EmailAuthRepositoryTest {
         db.firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         db.useEmulator("10.0.2.2", 8080)
+        com.google.firebase.functions.FirebaseFunctions.getInstance(app,"asia-northeast3").useEmulator("10.0.2.2",5001)
         val email = "sdk-${UUID.randomUUID()}@example.com"
         try {
             repo.createAccount(email, "Dogs123!")

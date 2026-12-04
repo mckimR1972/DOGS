@@ -1,5 +1,7 @@
 package com.teamdogs.dogs
 
+import com.teamdogs.dogs.push.*
+import androidx.compose.runtime.LaunchedEffect
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,6 +49,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var authViewModel: AuthViewModel
     private lateinit var credentialManager: CredentialManager
 
+    private var pushTarget by mutableStateOf<PushTarget?>(null)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pushTarget = pushTarget(intent.getStringExtra("push_uid"),intent.getStringExtra("push_notification"))
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("push_uid",pushTarget?.uid)
+        outState.putString("push_notification",pushTarget?.notificationId)
+        super.onSaveInstanceState(outState)
+    }
     private var notificationsEnabled by mutableStateOf(false)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshNotificationStatus()
@@ -61,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshNotificationStatus() {
         notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        PushManager.get(this).sync()
     }
 
     private fun requestNotifications() {
@@ -97,6 +111,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pushTarget = if(savedInstanceState!=null)pushTarget(savedInstanceState.getString("push_uid"),savedInstanceState.getString("push_notification"))
+            else pushTarget(intent.getStringExtra("push_uid"),intent.getStringExtra("push_notification"))
         authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         credentialManager = CredentialManager.create(applicationContext)
         enableEdgeToEdge()
@@ -104,6 +120,7 @@ class MainActivity : ComponentActivity() {
             DOGSTheme {
                 var preview by rememberSaveable { mutableStateOf(BuildConfig.DEBUG && intent.getBooleanExtra("preview", false)) }
                 val user = authViewModel.state.user
+                LaunchedEffect(user?.uid) {PushManager.get(applicationContext).sync()}
                 if (preview || (user != null && !authViewModel.state.isLoading && !authViewModel.state.signupComplete)) {
                     val accountKey = if (preview) "demo" else "user_${user!!.uid}"
                     key(accountKey) {
@@ -112,7 +129,8 @@ class MainActivity : ComponentActivity() {
                             onTestNotification = ::sendTestNotification, onExit = { preview = false })
                         else GroupApp(user!!, notificationsEnabled,
                             onRequestNotifications = ::requestNotifications,
-                            onTestNotification = ::sendTestNotification, onExit = ::signOut)
+                            onTestNotification = ::sendTestNotification, onExit = ::signOut,
+                            pendingPush = pushTarget, onPushConsumed = {pushTarget=null})
                     }
                 } else {
                     LoginScreen(authViewModel.state, ::signIn, ::signOut,
@@ -173,8 +191,9 @@ class MainActivity : ComponentActivity() {
 
     private fun signOut() {
         if (!authViewModel.beginAction()) return
-        authViewModel.signOut()
         lifecycleScope.launch {
+            try {PushManager.get(applicationContext).beforeSignOut()}
+            finally {authViewModel.signOut();PushManager.get(applicationContext).afterSignOut()}
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 authViewModel.finishAction()

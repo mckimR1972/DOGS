@@ -21,30 +21,41 @@ import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.UUID
 
 data class CareHistoryState(val day:String, val items:List<CareHistoryItem> = emptyList(), val loading:Boolean=false,
-    val saving:Boolean=false, val error:String?=null)
-class CareHistoryViewModel(private val repository:GroupRepository, private val group:Group) : ViewModel() {
+    val saving:Boolean=false, val error:String?=null, val syncing:Boolean=true)
+class CareHistoryViewModel(private val repository:CareHistoryRepository, private val group:Group) : ViewModel() {
     private val mutable=MutableStateFlow(CareHistoryState(group.today()))
     val state=mutable.asStateFlow()
     private var readJob:Job?=null
-    init { refresh() }
-    fun selectDay(day:String) { LocalDate.parse(day); mutable.value=mutable.value.copy(day=day,items=emptyList());refresh() }
+    private var active=false
+    fun start() { active=true;if(readJob?.isActive != true) refresh() }
+    fun stop() { active=false;readJob?.cancel();readJob=null;mutable.value=mutable.value.copy(syncing=true) }
+    fun selectDay(day:String) {
+        LocalDate.parse(day)
+        if(day==mutable.value.day)return
+        mutable.value=mutable.value.copy(day=day,items=emptyList());refresh()
+    }
     fun refresh() {
+        if(!active)return
         readJob?.cancel();val day=mutable.value.day
-        mutable.value=mutable.value.copy(loading=true,error=null)
+        mutable.value=mutable.value.copy(loading=true,syncing=true,error=null)
         readJob=viewModelScope.launch {
-            try { val items=withTimeout(25_000){repository.careHistory(group.id,day,group.timezone)}
-                mutable.value=mutable.value.copy(items=items,loading=false)
-            } catch(e:CancellationException) { if(e is TimeoutCancellationException) readError() else throw e }
-            catch(_:Exception){readError()}
+            repository.observeCareHistory(group.id,day,group.timezone).retryWhen { e, attempt ->
+                if(e is CancellationException)throw e
+                mutable.value=mutable.value.copy(items=emptyList(),loading=false,syncing=true,error="돌봄 기록 연결을 다시 시도하고 있어요.")
+                delay(minOf(1_000L*(attempt+1),10_000L));true
+            }.collect { result ->
+                mutable.value=mutable.value.copy(items=result.value,loading=false,syncing=result.fromCache,
+                    error=if(result.fromCache)"연결 확인 중이에요. 최근 저장된 기록이에요." else null)
+            }
         }
     }
-    private fun readError(){mutable.value=mutable.value.copy(items=emptyList(),loading=false,error="돌봄 기록을 불러오지 못했어요. 새로고침해 주세요.")}
     fun save(record:CareRecord,onSuccess:()->Unit)=write {
         repository.saveCareRecord(record)
         val day=record.done_at!!.toDate().toInstant().atZone(ZoneId.of(group.timezone)).toLocalDate().toString()
@@ -53,10 +64,10 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
     fun remove(item:CareHistoryItem,onSuccess:()->Unit)=write {
         if(item.todoId==null) repository.deleteCareRecord(group.id,item.id)
         else repository.setCompleted(group.id,item.todoId,item.day,false)
-        refresh();onSuccess()
+        onSuccess()
     }
     private fun write(action:suspend()->Unit) {
-        if(mutable.value.saving)return
+        if(mutable.value.saving || mutable.value.syncing)return
         mutable.value=mutable.value.copy(saving=true,error=null)
         viewModelScope.launch {
             try {withTimeout(25_000){action()};mutable.value=mutable.value.copy(saving=false)}
@@ -74,17 +85,21 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
             CareHistoryViewModel(FirestoreGroupRepository(account),snapshot.group) as T
     })[CareHistoryViewModel::class.java]}
     val ui by model.state.collectAsStateWithLifecycle()
-    LaunchedEffect(snapshot){if(compact)model.selectDay(snapshot.group.today()) else model.refresh()}
+    LaunchedEffect(snapshot.day){if(compact)model.selectDay(snapshot.day)}
     val owner=LocalLifecycleOwner.current
-    DisposableEffect(owner,model){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_RESUME)model.refresh()}
-        owner.lifecycle.addObserver(observer);onDispose{owner.lifecycle.removeObserver(observer)}}
+    DisposableEffect(owner,model){val observer=LifecycleEventObserver{_,event->
+        if(event==Lifecycle.Event.ON_START)model.start()
+        if(event==Lifecycle.Event.ON_STOP)model.stop()}
+        owner.lifecycle.addObserver(observer)
+        if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))model.start()
+        onDispose{owner.lifecycle.removeObserver(observer);model.stop()}}
     var adding by remember{mutableStateOf(false)}
     var remove by remember{mutableStateOf<CareHistoryItem?>(null)}
     var chooseDay by remember{mutableStateOf(false)}
     val items=ui.items.filter{petId.isBlank() || it.dogId==petId}
     val zone=ZoneId.of(snapshot.group.timezone)
     SectionHeader(if(compact) "오늘 돌봄 기록" else "돌봄 기록", count=items.size.takeIf{!ui.loading},
-        action=if(compact) null else "이미 한 일 기록", onAction=if(compact) null else ({adding=true}), actionEnabled=!ui.saving)
+        action=if(compact) null else "이미 한 일 기록", onAction=if(compact) null else ({adding=true}), actionEnabled=!ui.saving && !ui.syncing)
     if(!compact) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         IconButton(onClick={model.selectDay(LocalDate.parse(ui.day).minusDays(1).toString())}){Icon(DogsIcons.ChevronLeft,"이전 날짜")}
         TextButton(onClick={chooseDay=true},modifier=Modifier.weight(1f)){
@@ -103,7 +118,7 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
         style=MaterialTheme.typography.bodyMedium,color=DogsTheme.colors.textTertiary)
     Column{(if(compact)items.take(3) else items).forEachIndexed{i,item->
         if(i>0) ListDivider()
-        val actor=if(item.actor==account.uid) snapshot.user.name else "구성원 ${item.actor.take(6)}"
+        val actor=snapshot.memberName(item.actor)
         val dog=snapshot.dogs.find{it.id==item.dogId}?.name ?: if(item.dogId==null)"공통" else "반려견"
         Row(Modifier.fillMaxWidth().heightIn(min=60.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)){
@@ -116,7 +131,7 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
                 Text(item.performedAt.toDate().toInstant().atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm")),
                     style=MaterialTheme.typography.labelMedium,color=DogsTheme.colors.textTertiary)
                 if(!compact && (item.actor==account.uid || snapshot.group.leader_id==account.uid))
-                    TextLink(if(item.todoId==null)"기록 삭제" else "완료 취소",{remove=item},enabled=!ui.saving,
+                    TextLink(if(item.todoId==null)"기록 삭제" else "완료 취소",{remove=item},enabled=!ui.saving && !ui.syncing,
                         color=MaterialTheme.colorScheme.error)
             }
         }
@@ -126,8 +141,8 @@ class CareHistoryViewModel(private val repository:GroupRepository, private val g
     })
     remove?.let{item->AlertDialog(onDismissRequest={if(!ui.saving)remove=null},title={Text(if(item.todoId==null)"기록을 삭제할까요?" else "완료를 취소할까요?")},
         text={Column{Text("${item.title} 기록이 돌봄 기록에서 사라져요.");ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
-        confirmButton={TextButton(onClick={model.remove(item){remove=null;onChanged()}},enabled=!ui.saving,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("확인")}},
-        dismissButton={TextButton(onClick={remove=null},enabled=!ui.saving){Text("취소")}})}
+        confirmButton={TextButton(onClick={model.remove(item){remove=null;onChanged()}},enabled=!ui.saving && !ui.syncing,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("확인")}},
+        dismissButton={TextButton(onClick={remove=null},enabled=!ui.saving && !ui.syncing){Text("취소")}})}
     if(chooseDay){var day by remember{mutableStateOf(ui.day)};var invalid by remember{mutableStateOf(false)}
         AlertDialog(onDismissRequest={chooseDay=false},title={Text("돌봄 기록 날짜")},text={Column{
             OutlinedTextField(day,{day=it.take(10)},label={Text("날짜 YYYY-MM-DD")},singleLine=true,shape=MaterialTheme.shapes.medium)

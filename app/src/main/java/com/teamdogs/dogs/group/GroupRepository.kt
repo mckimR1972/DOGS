@@ -2,34 +2,56 @@ package com.teamdogs.dogs.group
 
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.*
+import com.google.firebase.functions.FirebaseFunctions
 import com.teamdogs.dogs.auth.SignedInUser
 import com.teamdogs.dogs.prototype.*
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-interface GroupRepository {
-    suspend fun load(): GroupSnapshot?
+interface TodoRepository {
+    suspend fun saveTodo(todo: Todo)
+    suspend fun updateTodo(todo: Todo)
+    suspend fun deleteTodo(groupId: String, todoId: String)
+}
+
+data class LiveValue<T>(val value: T, val fromCache: Boolean)
+data class GroupUpdate(val snapshot: GroupSnapshot?, val fromCache: Boolean = false, val loading: Boolean = false,
+    val groupId: String? = snapshot?.group?.id)
+
+interface GroupLiveRepository {
+    fun observe(): Flow<GroupUpdate>
     suspend fun saveSetup(state: CareState): GroupSnapshot
+    suspend fun saveDog(dog: Dog)
+    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
+}
+interface CareHistoryRepository {
+    fun observeCareHistory(groupId: String, day: String, timezone: String): Flow<LiveValue<List<CareHistoryItem>>>
+    suspend fun saveCareRecord(record: CareRecord)
+    suspend fun deleteCareRecord(groupId: String, id: String)
+    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
+}
+interface GroupRepository : TodoRepository, GroupLiveRepository, CareHistoryRepository {
+    suspend fun load(): GroupSnapshot?
     suspend fun updateUser(user: User)
     suspend fun submitChange(groupId: String, request: ChangeRequest)
     suspend fun sendRequest(request: CareRequest)
     suspend fun respondRequest(groupId: String, requestId: String, accepted: Boolean)
     suspend fun notifications(): List<Notification>
     suspend fun markNotificationRead(id: String)
-    suspend fun saveDog(dog: Dog)
-    suspend fun saveTodo(todo: Todo)
-    suspend fun deleteTodo(groupId: String, todoId: String)
     suspend fun careHistory(groupId: String, day: String, timezone: String): List<CareHistoryItem>
-    suspend fun saveCareRecord(record: CareRecord)
-    suspend fun deleteCareRecord(groupId: String, id: String)
-    suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
 }
 
 class FirestoreGroupRepository(private val account: SignedInUser,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) : GroupRepository {
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(db.app, "asia-northeast3")) : GroupRepository {
     private val userRef get() = db.document("users/${account.uid}")
     private fun groupRef(id: String) = db.document("groups/$id")
+
+    override fun observe(): Flow<GroupUpdate> = observeGroup(db, account.uid)
+    override fun observeCareHistory(groupId: String, day: String, timezone: String) =
+        observeHistory(db, groupId, day, timezone)
 
     override suspend fun load(): GroupSnapshot? {
         val userDoc = userRef.get(Source.SERVER).awaitGroup()
@@ -48,75 +70,36 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         check(members.any { it.user_id == account.uid }) { "그룹에 속해 있지 않아요." }
         val dogs = ref.collection("dogs").get(Source.SERVER).awaitGroup().toObjects(Dog::class.java)
         val todos = ref.collection("todos").get(Source.SERVER).awaitGroup().toObjects(Todo::class.java)
+        val formerMembers = ref.collection("formerMembers").get(Source.SERVER).awaitGroup().toObjects(FormerGroupMember::class.java)
         val day = group.today()
         val logs = ref.collection("todoLogs").whereEqualTo("occurrence_day", day).get(Source.SERVER).awaitGroup().toObjects(TodoLog::class.java)
-        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day)
+        val changes = ref.collection("changeRequests").get(Source.SERVER).awaitGroup().toObjects(ChangeRequest::class.java)
+        return GroupSnapshot(user, group, members, dogs.sortedBy { it.id }, todos, logs, day, formerMembers, changes)
     }
 
     override suspend fun saveSetup(state: CareState): GroupSnapshot {
         validateGroupSetup(state)
-        val gid = stableId("first-group:${account.uid}")
-        val ref = groupRef(gid)
-        val dogIds = state.pets.associate { it.id to stableId("$gid:dog:${it.id}") }
-        val resultGid = try { db.runTransaction { tx ->
-            val old = tx.get(userRef)
-            // Concurrent creation/retry must never recreate dogs/todos or overwrite newer group data.
-            if (old.exists()) {
-                val existing = old.toObject(User::class.java) ?: error("사용자 정보 오류")
-                check(existing.schema_version == 2L)
-                existing.active_group_id ?: error("그룹 가입 절차가 필요해요.")
-            } else {
-                tx.set(userRef, User(account.uid, account.email, state.nickname, "", gid))
-                tx.set(ref, mapOf("id" to gid, "name" to state.groupName, "leader_id" to account.uid,
-                    "invite_code" to null, "timezone" to "Asia/Seoul", "created_at" to FieldValue.serverTimestamp()))
-                tx.set(ref.collection("members").document(account.uid), mapOf("group_id" to gid,
-                    "user_id" to account.uid, "role" to "leader", "joined_at" to FieldValue.serverTimestamp()))
-                state.pets.forEach { pet ->
-                    val id = dogIds.getValue(pet.id)
-                    tx.set(ref.collection("dogs").document(id), Dog(id, gid, pet.name))
-                }
-                state.tasks.forEach { task ->
-                    val id = stableId("$gid:todo:${task.id}")
-                    tx.set(ref.collection("todos").document(id), Todo(id, gid, dogIds.getValue(task.petId), task.title,
-                        RepeatRule(), task.time, account.uid, task.note))
-                }
-                gid
-            }
-        }.awaitGroup() } catch (error: FirebaseFirestoreException) {
-            // Rules can reject a stale create before the SDK retries a racing transaction.
-            // Accept only a confirmed bootstrap by the same account, never weaken the rules.
-            if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
-            val existing = userRef.get(Source.SERVER).awaitGroup().toObject(User::class.java)
-            if (existing?.schema_version != 2L || existing.active_group_id != gid) throw error
-            gid
-        }
-        val user = userRef.get(Source.SERVER).awaitGroup().toObject(User::class.java) ?: error("저장 확인 실패")
-        return readGroup(user, resultGid)
+        val data = mapOf("name" to state.nickname, "groupName" to state.groupName,
+            "pets" to state.pets.map { mapOf("id" to it.id, "name" to it.name) },
+            "tasks" to state.tasks.map { mapOf("id" to it.id, "petId" to it.petId, "title" to it.title, "time" to it.time, "note" to it.note) })
+        functions.getHttpsCallable("createCareGroup").call(data).awaitGroup()
+        return load() ?: error("그룹 저장 후 다시 확인해 주세요.")
     }
 
     override suspend fun updateUser(user: User) {
         require(user.id == account.uid && user.name.isNotBlank() && user.name.length <= 20)
-        userRef.set(user).awaitGroup()
+        userRef.update(mapOf("name" to user.name, "profile_img" to user.profile_img)).awaitGroup()
     }
     override suspend fun submitChange(groupId: String, request: ChangeRequest) {
         require(request.proposer_id == account.uid && request.status == "pending" && request.payload.isNotEmpty())
-        groupRef(groupId).collection("changeRequests").document(request.id).set(request).awaitGroup()
+        FirebaseTodoChangeRepository(functions).propose(ChangeSubmission(groupId, request.id, request.todo_id,
+            request.base, request.payload, request.reason))
     }
     override suspend fun sendRequest(request: CareRequest) {
-        require(request.from_user_id == account.uid && request.status == "pending" && request.content.isNotBlank())
-        groupRef(request.group_id).collection("requests").document(request.id).set(request).awaitGroup()
+        FirebaseCareInboxRepository(account.uid,request.group_id,db,functions).send(request)
     }
     override suspend fun respondRequest(groupId: String, requestId: String, accepted: Boolean) {
-        val ref = groupRef(groupId).collection("requests").document(requestId)
-        val status = if (accepted) "accepted" else "rejected"
-        db.runTransaction { tx ->
-            val current = tx.get(ref)
-            check(current.getString("to_user_id") == account.uid)
-            if (current.getString("status") != status) {
-                check(current.getString("status") == "pending")
-                tx.update(ref, "status", status)
-            }
-        }.awaitGroup()
+        FirebaseCareInboxRepository(account.uid,groupId,db,functions).respond(requestId,accepted)
     }
     override suspend fun notifications(): List<Notification> = userRef.collection("notifications")
         .get(Source.SERVER).awaitGroup().toObjects(Notification::class.java)
@@ -132,13 +115,17 @@ class FirestoreGroupRepository(private val account: SignedInUser,
     }
 
     override suspend fun saveTodo(todo: Todo) {
-        require(todo.title.isNotBlank() && todo.title.length <= 100)
-        require(validOptionalTime(todo.due_at))
-        require(todo.repeat_rule.frequency in listOf("daily", "weekly"))
-        require(todo.repeat_rule.weekdays.distinct().size == todo.repeat_rule.weekdays.size)
-        require(todo.repeat_rule.weekdays.all { it in 1..7 })
-        require(if (todo.repeat_rule.frequency == "daily") todo.repeat_rule.weekdays.isEmpty() else todo.repeat_rule.weekdays.isNotEmpty())
-        groupRef(todo.group_id).collection("todos").document(todo.id).set(todo).awaitGroup()
+        require(validTodoInput(todo))
+        groupRef(todo.group_id).collection("todos").document(todo.id).set(todo.changeFields() + mapOf("id" to todo.id, "group_id" to todo.group_id, "created_by" to todo.created_by, "updated_by" to account.uid)).awaitGroup()
+    }
+
+    override suspend fun updateTodo(todo: Todo) {
+        require(validTodoInput(todo))
+        // Update cannot recreate an already-deleted schedule or overwrite its original creator.
+        groupRef(todo.group_id).collection("todos").document(todo.id).update(mapOf(
+            "title" to todo.title, "due_at" to todo.due_at, "dog_id" to todo.dog_id,
+            "repeat_rule" to mapOf("frequency" to todo.repeat_rule.frequency, "weekdays" to todo.repeat_rule.weekdays),
+            "note" to todo.note, "updated_by" to account.uid)).awaitGroup()
     }
 
     override suspend fun deleteTodo(groupId: String, todoId: String) {
@@ -157,12 +144,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             .whereLessThan("done_at", end).get(Source.SERVER).awaitGroup().toObjects(CareRecord::class.java)
         val oldTitles = if (logs.any { it.title.isBlank() }) ref.collection("todos").get(Source.SERVER).awaitGroup()
             .toObjects(Todo::class.java).associateBy { it.id } else emptyMap()
-        return (logs.mapNotNull { log -> log.done_at?.let {
-            CareHistoryItem(log.id, log.title.ifBlank { oldTitles[log.todo_id]?.title ?: "완료한 돌봄" },
-                log.dog_id ?: oldTitles[log.todo_id]?.dog_id, log.done_by, it, log.occurrence_day, log.todo_id)
-        } } + manual.mapNotNull { record -> record.done_at?.let {
-            CareHistoryItem(record.id, record.title, record.dog_id, record.done_by, it, day)
-        } }).sortedByDescending { it.performedAt }
+        return mergeCareHistory(logs, manual, oldTitles, day)
     }
     override suspend fun saveCareRecord(record: CareRecord) {
         require(record.done_by == account.uid && record.title.isNotBlank() && record.title.length <= 100)

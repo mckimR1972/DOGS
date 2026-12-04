@@ -1,6 +1,7 @@
 package com.teamdogs.dogs.prototype
 
 import com.teamdogs.dogs.group.GroupSnapshot
+import com.teamdogs.dogs.group.memberName
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,8 +53,23 @@ fun PrototypeApp(
     onSaveSetup: ((String, String, String, String, Set<String>) -> Boolean)? = null,
     setupSaving: Boolean = false, setupError: String? = null, cloudSetup: Boolean = false,
     cloudGroup: GroupSnapshot? = null, onToggleTask: ((String) -> Unit)? = null,
+    onSetTaskCompleted: ((String, Boolean) -> Unit)? = null,
     onCreateTask: ((String, String, String) -> Boolean)? = null, onRefresh: (() -> Unit)? = null,
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
+    onInvite: (() -> Unit)? = null,
+    onManageGroup: (() -> Unit)? = null,
+    onAddTodo: (() -> Unit)? = null,
+    onEditTodo: ((String) -> Unit)? = null,
+    onManageTodos: (() -> Unit)? = null,
+    onProposeTodo: (() -> Unit)? = null,
+    onReviewChanges: (() -> Unit)? = null,
+    pendingChangeCount: Int = 0,
+    onOpenCareRequests: (() -> Unit)? = null,
+    onRequestCare: ((String) -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    unreadNotifications: Int = 0,
+    receivedRequestsContent: (@Composable () -> Unit)? = null,
+    pushSettingsContent: (@Composable () -> Unit)? = null,
     albumContent: (@Composable () -> Unit)? = null,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)? = null,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)? = null,
@@ -67,7 +83,12 @@ fun PrototypeApp(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val state = controller.state
-    val toggleTask = onToggleTask ?: controller::toggle
+    val toggleTask: (String) -> Unit = { id ->
+        if (!cloudBusy) {
+            if (onSetTaskCompleted != null) state.tasks.find { it.id == id }?.let { onSetTaskCompleted(id, !it.done) }
+            else (onToggleTask ?: controller::toggle)(id)
+        }
+    }
     val isLeader = cloudGroup == null || cloudGroup.group.leader_id == cloudGroup.user.id
     if (!state.ready && cloudGroup == null) {
         SetupScreen(state, defaultNickname, accountKey, notificationsEnabled, onRequestNotifications,
@@ -135,7 +156,7 @@ fun PrototypeApp(
         },
         floatingActionButton = {
             when {
-                tab == 1 && isLeader -> ExtendedFloatingActionButton(onClick = { if (!cloudBusy) addTask = true },
+                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo() else addTask = true } },
                     icon = { Icon(DogsIcons.Plus, null) }, text = { Text("할 일 추가", style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                 tab == 2 && albumContent == null -> ExtendedFloatingActionButton(onClick = {
@@ -150,7 +171,7 @@ fun PrototypeApp(
             TabTopBar(if (tab == 0) state.groupName else listOf("홈", "할 일", "사진첩", "그룹")[tab],
                 subtitle = if (tab == 0) subtitle else null) {
                 onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, "새로고침", it, enabled = !cloudBusy) }
-                BadgeIconButton(DogsIcons.Bell, "테스트 알림 보내기", onTestNotification)
+                BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
             }
             if (showPetFilters) PetFilters(state.pets, selectedPet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -158,8 +179,12 @@ fun PrototypeApp(
                 when (tab) {
                     0 -> HomeTab(wide, state, tasks, photos, demo, nowMinutes, zone, isLate, petName, toggleTask, cloudGroup != null,
                         selectedPet, careHistoryContent, recentPhotosContent, controller,
-                        onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
-                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent)
+                        receivedRequestsContent = receivedRequestsContent, onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
+                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent,
+                        onEditTodo = onEditTodo?.takeIf { isLeader && !cloudBusy },
+                        onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy,
+                        onProposeTodo = onProposeTodo?.takeIf { !isLeader }, onReviewChanges = onReviewChanges,
+                        pendingChangeCount = pendingChangeCount, onRequestCare = onRequestCare)
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
                             Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
@@ -170,9 +195,11 @@ fun PrototypeApp(
                         Spacer(Modifier.height(72.dp))
                     }
                     3 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
+                        onOpenCareRequests?.let { SectionHeader("가족 돌봄");TextLink("돌봄 요청",it,Modifier.testTag("open-care-requests"),trailing=DogsIcons.ChevronRight) }
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
-                            onInvite = { info = if (cloudGroup != null) "초대 코드 가입과 그룹장 위임은 다음 단계에서 연결돼요." else "가족 초대는 서버 연결 후 제공할 예정이에요." })
+                            onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
+                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent)
                     }
                 }
             }
@@ -200,6 +227,7 @@ private fun HomeTab(
     isLate: (CareTask) -> Boolean, petName: (String) -> String?, toggleTask: (String) -> Unit, cloud: Boolean,
     selectedPet: String, careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)?, controller: CareController,
+    receivedRequestsContent: (@Composable () -> Unit)?,
     onOpenTodo: () -> Unit, onOpenPhotos: () -> Unit, onPhoto: (PetPhoto) -> Unit,
 ) {
     val summary: @Composable ColumnScope.() -> Unit = {
@@ -218,6 +246,7 @@ private fun HomeTab(
             Text(if (tasks.isEmpty()) "할 일 탭에서 매일 하는 돌봄을 만들 수 있어요." else "가족 모두 수고했어요. 내일 일정은 아침에 다시 채워져요.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        receivedRequestsContent?.invoke()
         if (demo && state.requestAnswer.isBlank()) {
             SectionHeader("받은 요청")
             Banner(icon = DogsIcons.Hand) {
@@ -314,16 +343,23 @@ private fun TodoTab(
     wide: Boolean, tasks: List<CareTask>, isLeader: Boolean, cloud: Boolean, isLate: (CareTask) -> Boolean,
     petName: (String) -> String?, toggleTask: (String) -> Unit, selectedPet: String,
     careHistoryContent: (@Composable (String, Boolean) -> Unit)?,
+    onEditTodo: ((String) -> Unit)?, onManageTodos: (() -> Unit)?, busy: Boolean,
+    onProposeTodo: (() -> Unit)?, onReviewChanges: (() -> Unit)?, pendingChangeCount: Int, onRequestCare: ((String) -> Unit)?,
 ) {
     val list: @Composable ColumnScope.() -> Unit = {
         Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
+        onManageTodos?.let { TextLink("일정 관리", it, enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onProposeTodo?.let { TextLink("변경 제안하기", it, Modifier.testTag("todo-propose"), enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onReviewChanges?.let { TextLink((if(isLeader) "제안 검토" else "내 제안") + " ($pendingChangeCount)", it,
+            Modifier.testTag("todo-changes"), trailing = DogsIcons.ChevronRight) }
         if (!isLeader) Banner(attention = false, icon = DogsIcons.Info) {
-            Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 준비 중이에요.", style = MaterialTheme.typography.bodyMedium,
+            Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 그룹장이 승인하면 반영돼요.", style = MaterialTheme.typography.bodyMedium,
                 color = DogsTheme.colors.onDoneContainer)
         }
         if (tasks.isEmpty()) EmptyState("등록된 할 일이 없어요",
-            if (isLeader) "할 일 추가 버튼으로 매일 하는 돌봄을 만들어 보세요." else "그룹장이 할 일을 만들면 여기에 보여요.")
+            if (isLeader && onManageTodos != null) "할 일 추가 버튼으로 반복할 돌봄을 만들어 보세요. 오늘 일정이 없는 날에도 일정 관리에서 전체 일정을 볼 수 있어요."
+            else if (isLeader) "할 일 추가 버튼으로 매일 하는 돌봄을 만들어 보세요." else "그룹장이 할 일을 만들면 여기에 보여요.")
         val remaining = if (careHistoryContent != null) tasks.filterNot { it.done } else tasks
         val parts = listOf(
             Triple("아침", "6시부터 11시", remaining.filter { parseMinutes(it.time)?.let { m -> m < 11 * 60 } ?: false }),
@@ -344,11 +380,13 @@ private fun TodoTab(
                     TaskRowItem(task.time, task.title, listOfNotNull(petName(task.petId), note).joinToString(", "),
                         task.done, isLate(task), { toggleTask(task.id) },
                         doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
-                        toggleTag = "task-${task.id}")
+                        toggleTag = "task-${task.id}", enabled = !busy,
+                        onEdit = onEditTodo?.let { edit -> { edit(task.id) } }, editTag = "edit-task-${task.id}")
+                    onRequestCare?.let{request->TextLink("가족에게 부탁하기",{request(task.id)},Modifier.testTag("request-task-${task.id}"),enabled=!busy&&!task.done)}
                 }
             }
         }
-        Text(if (cloud) "완료 기록은 날짜별로 그룹에 저장돼요. 다른 사람의 변경은 새로고침으로 확인하세요." else "임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
+        Text(if (cloud) "완료 기록은 날짜별로 그룹에 저장돼요. 다른 가족의 변경은 자동으로 반영돼요." else "임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
             style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         Spacer(Modifier.height(80.dp))
     }
@@ -369,9 +407,11 @@ private fun ColumnScope.GroupTab(
     state: CareState, demo: Boolean, cloudGroup: GroupSnapshot?, isLeader: Boolean, notificationsEnabled: Boolean,
     onRequestNotifications: () -> Unit, onTestNotification: () -> Unit, onEditDog: ((String) -> Unit)?,
     controller: CareController, onExit: () -> Unit, onInvite: () -> Unit,
+    onManageGroup: (() -> Unit)?, busy: Boolean,
+    pushSettingsContent: (@Composable () -> Unit)? = null,
 ) {
     val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
-        else cloudGroup?.members?.map { if (it.user_id == cloudGroup.user.id) state.nickname else "구성원 ${it.user_id.take(6)}" }.orEmpty()
+        else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
             .ifEmpty { listOf(state.nickname) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Row { state.pets.take(3).forEachIndexed { i, pet ->
@@ -412,7 +452,14 @@ private fun ColumnScope.GroupTab(
             }
         }
     }
-    SecondaryButton("가족 초대 안내", onInvite, Modifier.fillMaxWidth(), icon = DogsIcons.Plus)
+    if (cloudGroup == null || isLeader) {
+        SecondaryButton(if (cloudGroup == null) "가족 초대 안내" else "가족 초대", onInvite,
+            Modifier.fillMaxWidth(), enabled = !busy, icon = DogsIcons.Plus)
+    } else Text("가족 초대는 그룹장에게 요청해 주세요.", style = MaterialTheme.typography.bodySmall,
+        color = DogsTheme.colors.textTertiary)
+    onManageGroup?.let { manage ->
+        SecondaryButton("그룹 관리", manage, Modifier.fillMaxWidth(), enabled = !busy)
+    }
     if (cloudGroup != null) Text(if (isLeader) "나는 이 그룹의 그룹장이에요." else "나는 이 그룹의 멤버예요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     SectionHeader("돌봄 알림")
@@ -422,7 +469,8 @@ private fun ColumnScope.GroupTab(
         SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
         TextLink("테스트 알림 보내기", onTestNotification)
     }
-    Text("현재는 테스트 알림만 지원해요. 예약·가족 알림은 서버 연결 후 추가됩니다.",
+    pushSettingsContent?.invoke()
+    Text("가족 소식은 상단 알림함에서도 확인할 수 있어요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     ListDivider(Modifier.padding(top = 8.dp))
     TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp),
@@ -575,7 +623,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                             DogsTextField("보호자 이름", nickname, { nickname = it.take(20) }, fieldModifier = Modifier.testTag("setup-nickname"),
                                 helper = "그룹 멤버에게 이렇게 보여요")
                             DogsTextField("그룹 이름", group, { group = it.take(30) }, helper = "멤버 모두에게 보이는 이름이에요. 나중에 바꿀 수 있어요.")
-                            Text(if (groupSetup) "나를 그룹장으로 그룹과 반려견 정보를 저장해요. 초대 가입은 준비 중이에요." else if (cloudSetup) "초기 설정은 내 계정에 저장돼요. 가족 초대는 추후 연결됩니다." else "현재는 기기 안에서만 저장되는 임시 설정입니다. 가족 초대는 추후 연결됩니다.",
+                            Text(if (groupSetup) "나를 그룹장으로 그룹과 반려견 정보를 저장해요. 만든 뒤 가족을 초대할 수 있어요." else if (cloudSetup) "초기 설정은 내 계정에 저장돼요. 가족 초대는 추후 연결됩니다." else "현재는 기기 안에서만 저장되는 임시 설정입니다. 가족 초대는 추후 연결됩니다.",
                                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                         }
                         1 -> {

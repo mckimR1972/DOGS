@@ -1,11 +1,17 @@
 package com.teamdogs.dogs.group
 
+import com.teamdogs.dogs.push.*
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,63 +25,87 @@ import com.teamdogs.dogs.ui.theme.DogsTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
 import java.util.UUID
 
 data class GroupUiState(val snapshot: GroupSnapshot? = null, val initialized: Boolean = false,
-    val busy: Boolean = false, val error: String? = null)
+    val busy: Boolean = false, val error: String? = null, val syncing: Boolean = true)
 
-class GroupViewModel(private val repository: GroupRepository) : ViewModel() {
+class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupUiState())
     val state = mutable.asStateFlow()
-    init { refresh() }
-    private fun run(action: suspend () -> GroupSnapshot?) {
-        if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, error = null)
-        viewModelScope.launch {
-            try { val result = withTimeout(25_000) { action() }
-                mutable.value = GroupUiState(result, initialized = true)
-            } catch (e: TimeoutCancellationException) {
-                mutable.value = mutable.value.copy(busy = false, error = "서버 응답을 확인하지 못했어요. 새로고침 후 다시 확인해 주세요.")
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                val message = when ((e as? FirebaseFirestoreException)?.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요. 새로고침해 주세요."
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
-                    else -> "저장 또는 조회를 완료하지 못했어요. 입력값과 연결을 확인한 뒤 다시 시도해 주세요."
-                }
-                mutable.value = if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                    GroupUiState(error = message) else mutable.value.copy(busy = false, error = message)
+    private var observation: kotlinx.coroutines.Job? = null
+    private var watchdog: kotlinx.coroutines.Job? = null
+    private var writing = false
+    private var active = false
+
+    fun start() { active = true; if (observation?.isActive != true) refresh() }
+    fun stop() {
+        active = false
+        observation?.cancel(); observation = null; watchdog?.cancel()
+        mutable.value = mutable.value.copy(syncing = true)
+    }
+    fun refresh() {
+        if (!active) return
+        observation?.cancel(); watchdog?.cancel()
+        mutable.value = mutable.value.copy(busy = writing || !mutable.value.initialized, syncing = true, error = null)
+        watchdog = viewModelScope.launch {
+            kotlinx.coroutines.delay(25_000)
+            if (!mutable.value.initialized) mutable.value = mutable.value.copy(busy = writing,
+                error = "서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.")
+        }
+        observation = viewModelScope.launch {
+            repository.observe().retryWhen { error, attempt ->
+                if (error is CancellationException) throw error
+                val denied = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                mutable.value = if (denied) GroupUiState(busy = writing, error = "그룹 소속을 다시 확인하고 있어요.")
+                    else mutable.value.copy(busy = writing, syncing = true, error = "실시간 연결을 다시 시도하고 있어요.")
+                kotlinx.coroutines.delay(minOf(1_000L * (attempt + 1), 10_000L))
+                true
+            }.collect { update ->
+                val previous = mutable.value.snapshot?.takeIf { update.loading && it.group.id == update.groupId }
+                mutable.value = GroupUiState(update.snapshot ?: previous, initialized = !update.loading || previous != null,
+                    busy = writing || (update.loading && previous == null), syncing = update.fromCache || update.loading)
+                if (!update.loading) watchdog?.cancel()
             }
         }
     }
-    fun refresh() = run { repository.load() }
-    fun create(state: CareState) = run { repository.saveSetup(state) }
-    fun add(title: String, time: String, petId: String): Boolean {
-        val snapshot = mutable.value.snapshot ?: return false
-        if (mutable.value.busy || snapshot.group.leader_id != snapshot.user.id || title.isBlank() ||
-            !validOptionalTime(time.trim())) return false
-        val todo = Todo(UUID.randomUUID().toString(), snapshot.group.id, petId.ifBlank { null }, title.trim(),
-            RepeatRule(), time.trim(), snapshot.user.id)
-        run { repository.saveTodo(todo); repository.load() }
-        return true
+    private fun write(action: suspend () -> Unit) {
+        if (writing || mutable.value.syncing) return
+        writing = true
+        mutable.value = mutable.value.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutable.value = mutable.value.copy(error = when ((e as? FirebaseFirestoreException)?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요."
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+                    else -> groupActionError(e)
+                })
+            } finally {
+                writing = false; mutable.value = mutable.value.copy(busy = false)
+            }
+        }
     }
-    fun toggle(id: String) {
+    fun create(state: CareState) = write { repository.saveSetup(state) }
+    // Intent comes from the displayed row, not a freshly toggled server value.
+    fun complete(groupId: String, day: String, id: String, completed: Boolean) {
         val snapshot = mutable.value.snapshot ?: return
-        val completed = snapshot.logs.none { it.todo_id == id }
-        run { repository.setCompleted(snapshot.group.id, id, snapshot.day, completed); repository.load() }
+        if (snapshot.group.id != groupId || snapshot.day != day) return
+        write { repository.setCompleted(groupId, id, day, completed) }
     }
-    fun saveDog(dog: Dog) = run { repository.saveDog(dog); repository.load() }
+    fun saveDog(dog: Dog) = write { repository.saveDog(dog) }
 }
 
 @Composable
 fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit,
-    onTestNotification: () -> Unit, onExit: () -> Unit) {
+    onTestNotification: () -> Unit, onExit: () -> Unit,
+    pendingPush: PushTarget? = null, onPushConsumed: () -> Unit = {}) {
     val context = LocalContext.current.applicationContext
     val modelStore = remember(account.uid) { ViewModelStore() }
     DisposableEffect(modelStore) { onDispose { modelStore.clear() } }
@@ -86,11 +116,42 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val ui by model.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, model) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) model.refresh() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) model.start()
+            if (event == Lifecycle.Event.ON_STOP) model.stop()
+        }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.start()
+        onDispose { owner.lifecycle.removeObserver(observer); model.stop() }
     }
+    val invites = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            GroupInviteViewModel(FirebaseGroupInviteRepository()) as T
+    })[GroupInviteViewModel::class.java] }
+    val management = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            GroupManagementViewModel(FirebaseGroupMembershipRepository()) as T
+    })[GroupManagementViewModel::class.java] }
+    val managementUi by management.state.collectAsStateWithLifecycle()
+    var showManagement by remember { mutableStateOf(false) }
+    val inviteUi by invites.state.collectAsStateWithLifecycle()
+    var entry by rememberSaveable(account.uid) { mutableStateOf("choose") }
+    var showInvite by remember { mutableStateOf(false) }
     val snapshot = ui.snapshot
+    LaunchedEffect(account.uid,snapshot?.group?.id,ui.syncing,ui.initialized) {
+        if(ui.initialized && !ui.syncing)PushManager.get(context).updateGroup(account.uid,snapshot?.group?.id)
+    }
+    LaunchedEffect(pendingPush,ui.initialized,snapshot?.group?.id,ui.syncing) {
+        if(pendingPush!=null && ui.initialized && !ui.syncing && (pendingPush.uid!=account.uid || snapshot==null)) {
+            android.widget.Toast.makeText(context,"현재 계정·그룹에서 열 수 없는 알림이에요.",android.widget.Toast.LENGTH_SHORT).show()
+            onPushConsumed()
+        }
+    }
+    LaunchedEffect(snapshot?.group?.id) {
+        if (snapshot != null) entry = "choose"
+        showInvite = false
+        showManagement = false
+    }
     if (!ui.initialized) {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets -> Column(Modifier.fillMaxSize().padding(insets).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
@@ -109,9 +170,19 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         return
     }
     if (snapshot == null) {
+        if (entry == "choose") {
+            GroupEntryScreen({ entry = "create" }, { invites.clearPreview(); entry = "join" }, model::refresh, onExit)
+            return
+        }
+        if (entry == "join") {
+            JoinGroupScreen(account.name, inviteUi.copy(error = inviteUi.error ?: ui.error, busy = inviteUi.busy || ui.busy), invites::clearPreview, invites::preview,
+                { name -> invites.join(name, model::refresh) }, model::refresh, { entry = "choose" })
+            return
+        }
+        BackHandler { if (!ui.busy) entry = "choose" }
         val setupController = remember(account.uid) { CareController(LocalCareStore(context, "setup_${account.uid}"), false) }
         SetupScreen(setupController.state, account.name, "setup_${account.uid}", notificationsEnabled,
-            onRequestNotifications, onExit, onFinish = { nickname, group, pet, photo, starters ->
+            onRequestNotifications, { if (!ui.busy) entry = "choose" }, onFinish = { nickname, group, pet, photo, starters ->
                 val seed = setupController.prepareSetup(nickname, group, pet, photo, starters)
                 if (seed == null || ui.busy) false else {
                     // Keep the setup draft and selected photo on this device until the group is created.
@@ -135,25 +206,154 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
                 CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(),
-                    if (log == null) todo.note else "${if (log.done_by == account.uid) snapshot.user.name else "구성원 " + log.done_by.take(6)} 완료", log != null)
+                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(" · ") else "${snapshot.memberName(log.done_by)} · 완료 기록됨", log != null)
             }, photos = localPhotos.filter { photo -> snapshot.dogs.any { it.id == photo.petId } }, day = snapshot.day))
     }
     val photoModel = rememberPhotoModel(account.uid, snapshot.group.id)
+    val todoModel = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            TodoEditorViewModel(FirestoreGroupRepository(account)) as T
+    })[TodoEditorViewModel::class.java] }
+    val todoUi by todoModel.state.collectAsStateWithLifecycle()
+    var todoTarget by remember(snapshot.group.id) { mutableStateOf<TodoEditorTarget?>(null) }
+    var showTodos by remember(snapshot.group.id) { mutableStateOf(false) }
+    val canManageTodos = snapshot.group.leader_id == account.uid
+    fun openTodo(todo: Todo, isNew: Boolean) {
+        if (!canManageTodos || todoUi.saving) return
+        todoModel.resetError(); showTodos = false; todoTarget = TodoEditorTarget(todo, isNew)
+    }
+    val changeModel = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            TodoChangeViewModel(FirebaseTodoChangeRepository()) as T
+    })[TodoChangeViewModel::class.java] }
+    val changeUi by changeModel.state.collectAsStateWithLifecycle()
+    var proposalTarget by remember(snapshot.group.id) { mutableStateOf<Todo?>(null) }
+    var showProposalPicker by remember(snapshot.group.id) { mutableStateOf(false) }
+    var showChangeInbox by remember(snapshot.group.id) { mutableStateOf(false) }
+    var selectedChange by remember(snapshot.group.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(canManageTodos) { if(canManageTodos) { proposalTarget=null;showProposalPicker=false } }
+    val careStore = remember(accountKey) { ViewModelStore() }
+    DisposableEffect(careStore) { onDispose { careStore.clear() } }
+    val careModel = remember(careStore) { ViewModelProvider(careStore, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            CareInboxViewModel(FirebaseCareInboxRepository(account.uid,snapshot.group.id)) as T
+    })[CareInboxViewModel::class.java] }
+    val careState by careModel.state.collectAsStateWithLifecycle()
+    val careUi = careState.copy(syncing=careState.syncing||ui.syncing)
+    DisposableEffect(owner,careModel){
+        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_START)careModel.start();if(event==Lifecycle.Event.ON_STOP)careModel.stop()}
+        owner.lifecycle.addObserver(observer)
+        if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))careModel.start()
+        onDispose{owner.lifecycle.removeObserver(observer);careModel.stop()}
+    }
+    var carePage by remember(accountKey){mutableStateOf("")}
+    var careListReceived by remember(accountKey){mutableStateOf(true)}
+    var careSelected by remember(accountKey){mutableStateOf<String?>(null)}
+    var careInitialTodo by remember(accountKey){mutableStateOf<String?>(null)}
+    var noticeInfo by remember(accountKey){mutableStateOf<String?>(null)}
+    fun openRequests(){careModel.clearMessage();careListReceived=true;carePage="list";careSelected=null}
+    fun openNotification(notice:Notification){
+        if(notice.group_id!=snapshot.group.id){noticeInfo="이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.";return}
+        careModel.read(notice)
+        when(notice.type){
+            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
+            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
+            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()}\n${todo.note}"}?:run{noticeInfo="이미 삭제된 일정이에요."}
+            else -> noticeInfo="${notice.title}\n${notice.body}"
+        }
+    }
+    LaunchedEffect(pendingPush,accountKey,ui.syncing,careUi.syncing) {
+        val target=pendingPush ?: return@LaunchedEffect
+        if(ui.syncing || careUi.syncing || target.uid!=account.uid)return@LaunchedEffect
+        try {
+            val notice=FirebaseFirestore.getInstance().document("users/${account.uid}/notifications/${target.notificationId}")
+                .get(Source.SERVER).awaitGroup().toObject(Notification::class.java)
+            if(notice==null)noticeInfo="알림을 찾을 수 없어요." else openNotification(notice.copy(id=target.notificationId))
+            onPushConsumed()
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){carePage="notifications";noticeInfo="알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.";onPushConsumed()}
+    }
     var editingDog by remember { mutableStateOf<Dog?>(null) }
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
             trackColor = DogsTheme.colors.divider)
+        if (ui.syncing && ui.error == null) Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
+            Text("연결 확인 중이에요. 최근 저장된 내용을 보고 있어요.", style = MaterialTheme.typography.bodyMedium)
+        }
         ui.error?.let { Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
-            onExit, controller, cloudGroup = snapshot, onToggleTask = model::toggle, onCreateTask = model::add,
-            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy,
+            onExit, controller, cloudGroup = snapshot, onSetTaskCompleted = { id, completed -> model.complete(snapshot.group.id, snapshot.day, id, completed) },
+            onAddTodo = { openTodo(Todo(id = UUID.randomUUID().toString(), group_id = snapshot.group.id,
+                dog_id = snapshot.dogs.firstOrNull()?.id, created_by = account.uid), true) },
+            onEditTodo = { id -> snapshot.todos.find { it.id == id }?.let { openTodo(it, false) } },
+            onManageTodos = { showTodos = true },
+            onProposeTodo = { if(!canManageTodos && !ui.syncing) { changeModel.clearMessage();showProposalPicker=true } },
+            onReviewChanges = { changeModel.clearMessage();showChangeInbox=true },
+            onOpenCareRequests = ::openRequests,
+            onRequestCare = {id->careModel.clearMessage();careInitialTodo=id;carePage="compose"},
+            onOpenNotifications = {careModel.clearMessage();carePage="notifications"}, unreadNotifications=careUi.data.unread,
+            receivedRequestsContent = {CareHomeRequests(snapshot,careUi,::openRequests,{careSelected=it;carePage="detail"},{request,accepted->if(!ui.syncing)careModel.respond(snapshot,request,accepted)})},
+            pendingChangeCount = snapshot.changes.count { it.status=="pending" && (canManageTodos || it.proposer_id==account.uid) },
+            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
+            onManageGroup = { showManagement = true },
+            onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
+            pushSettingsContent = { PushSettings() },
             albumContent = { PhotoAlbum(photoModel, snapshot) },
             recentPhotosContent = { selected, open -> RecentPhotos(photoModel, snapshot, selected.ifBlank { null }, open) },
             careHistoryContent = { selected, compact ->
-                CareHistorySection(account, snapshot, selected, compact, model::refresh)
+                CareHistorySection(account, snapshot, selected, compact, {})
             })
     }
+    when(carePage){
+        "list" -> CareRequestList(snapshot,careUi,{careModel.clearMessage();careInitialTodo=null;carePage="compose"},{careSelected=it;careModel.clearMessage();carePage="detail"},{carePage=""},receivedInitially=careListReceived,onTabChange={careListReceived=it})
+        "compose" -> CareRequestEditor(snapshot,careUi,careInitialTodo,{to,content,day,todo->if(!ui.syncing)careModel.send(snapshot,to,content,day,todo){careListReceived=false;carePage="list"}},{carePage="list"})
+        "detail" -> careUi.data.requests.find{it.id==careSelected}?.let{CareRequestDetail(snapshot,it,careUi,{accepted->if(!ui.syncing)careModel.respond(snapshot,it,accepted)},{carePage="list"})}
+            ?: InboxPage("돌봄 요청",{carePage="list"}){Text("요청을 찾을 수 없어요. 그룹 소속이나 연결 상태를 확인해 주세요.")}
+        "notifications" -> NotificationInbox(careUi,snapshot.group.id,::openNotification,careModel::more,{carePage=""})
+    }
+    noticeInfo?.let{message->AlertDialog(onDismissRequest={noticeInfo=null},title={Text("돌봄 소식")},text={Text(message)},confirmButton={TextButton(onClick={noticeInfo=null}){Text("확인")}})}
+    if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
+        onEdit = { openTodo(it, false) }, onDismiss = { showTodos = false })
+    todoTarget?.takeIf { canManageTodos }?.let { target ->
+        TodoEditorDialog(target.todo, target.isNew, snapshot.dogs, todoUi,
+            onDismiss = { if (!todoUi.saving) todoTarget = null },
+            onSave = { draft -> if (!ui.syncing) todoModel.save(snapshot, draft, target.isNew) { todoTarget = null } },
+            onDelete = { if (!ui.syncing) todoModel.delete(snapshot, target.todo) { todoTarget = null } })
+    }
+    if(showProposalPicker && !canManageTodos) TodoManagementDialog(snapshot,
+        onEdit={showProposalPicker=false;proposalTarget=it}, onDismiss={showProposalPicker=false}, proposal=true)
+    proposalTarget?.takeIf{!canManageTodos}?.let { original ->
+        var reason by rememberSaveable(snapshot.group.id,original.id) { mutableStateOf("") }
+        TodoEditorDialog(original,false,snapshot.dogs,
+            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) "서버 연결을 확인한 뒤 다시 보내 주세요." else null),
+            onDismiss={if(!changeUi.busy)proposalTarget=null},
+            onSave={draft->if(!ui.syncing)changeModel.propose(snapshot,original,draft,reason){proposalTarget=null;showChangeInbox=true}},
+            onDelete={},proposal=true,extraContent={DogsTextField("제안 이유 (선택)",reason,{reason=it.take(500)},
+                enabled=!changeUi.busy,fieldModifier=Modifier.testTag("change-reason"))})
+    }
+    if(showChangeInbox) TodoChangeInbox(snapshot,changeUi,
+        onSelect={selectedChange=it.id;showChangeInbox=false;changeModel.clearMessage()},onDismiss={showChangeInbox=false})
+    snapshot.changes.find{it.id==selectedChange}?.let { request ->
+        TodoChangeDetail(snapshot,request,changeUi,canRespond=!ui.syncing,
+            onResolve={approve->if(!ui.syncing)changeModel.resolve(snapshot,request,approve){selectedChange=null;showChangeInbox=true}},
+            onDismiss={selectedChange=null;showChangeInbox=true})
+    }
+    if (showInvite && snapshot.group.leader_id == account.uid) GroupInviteDialog(inviteUi,
+        { invites.manage(snapshot.group.id, it) }, { showInvite = false })
+    if (showManagement) GroupManagementDialog(snapshot, managementUi,
+        onChange = { action, target, close ->
+            management.change(snapshot.group.id, action, target, close) {
+                showManagement = false; showInvite = false; invites.clearPreview(); entry = "choose"
+                if (action == "leave") {
+                    // Private local drafts from a departed group must not reappear in a new group.
+                    context.deleteSharedPreferences("dogs_prototype_$accountKey")
+                    context.deleteSharedPreferences("dogs_prototype_setup_${account.uid}")
+                    java.io.File(context.noBackupFilesDir, "photo_uploads/${account.uid}/${snapshot.group.id}").deleteRecursively()
+                }
+                model.refresh()
+            }
+        }, onRefresh = model::refresh, onDismiss = { showManagement = false })
     editingDog?.let { dog -> DogDialog(dog, onDismiss = { editingDog = null }, onSave = { model.saveDog(it); editingDog = null }) }
 }
 

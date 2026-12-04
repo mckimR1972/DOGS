@@ -115,4 +115,3 @@ internal val DarkDogsColors = DogsColors(
 )
 
 val LocalDogsColors = staticCompositionLocalOf { LightDogsColors }
-

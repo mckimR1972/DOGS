@@ -10,7 +10,7 @@ data class User(val id: String = "", val email: String = "", val name: String = 
     val active_group_id: String? = null, val schema_version: Long = 2)
 data class Group(val id: String = "", val name: String = "", val leader_id: String = "", val invite_code: String? = null,
     val timezone: String = "Asia/Seoul", val created_at: Timestamp? = null)
-data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null)
+data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null, val display_name: String = "")
 data class Dog(val id: String = "", val group_id: String = "", val name: String = "", val breed: String = "",
     val birth: String? = null, val weight: Double? = null, val photo: String = "")
 data class RepeatRule(val frequency: String = "daily", val weekdays: List<Int> = emptyList())
@@ -19,16 +19,22 @@ data class Todo(val id: String = "", val group_id: String = "", val dog_id: Stri
 data class TodoLog(val id: String = "", val todo_id: String = "", val done_by: String = "", val done_at: Timestamp? = null,
     val occurrence_day: String = "", val title: String = "", val dog_id: String? = null)
 data class ChangeRequest(val id: String = "", val todo_id: String = "", val proposer_id: String = "",
-    val payload: Map<String, Any?> = emptyMap(), val status: String = "pending")
+    val payload: Map<String, Any?> = emptyMap(), val status: String = "pending",
+    val base: Map<String, Any?> = emptyMap(), val reason: String = "", val created_at: Timestamp? = null,
+    val resolved_by: String? = null, val resolved_at: Timestamp? = null, val resolution: String = "", val decision: String = "")
 data class CareRequest(val id: String = "", val group_id: String = "", val from_user_id: String = "", val to_user_id: String = "",
-    val content: String = "", val status: String = "pending")
+    val content: String = "", val status: String = "pending", val todo_id: String? = null,
+    val occurrence_day: String = "", val todo_title: String = "", val todo_time: String = "",
+    val created_at: Timestamp? = null, val responded_at: Timestamp? = null, val responded_by: String? = null,
+    val from_joined_at: Timestamp? = null, val to_joined_at: Timestamp? = null, val resolution: String = "", val decision: String = "")
 data class Photo(val id: String = "", val group_id: String = "", val dog_id: String? = null, val uploader_id: String = "",
     val url: String = "", val created_at: Timestamp? = null, val storage_path: String = "", val status: String = "uploading", val thumbnail_path: String = "",
     val updated_at: Timestamp? = null, val cleanup_at: Timestamp? = null, val size_bytes: Long? = null)
 data class Notification(val id: String = "", val user_id: String = "", val type: String = "", val ref_id: String = "",
-    @get:com.google.firebase.firestore.PropertyName("is_read") val is_read: Boolean = false, val created_at: Timestamp? = null)
+    @get:com.google.firebase.firestore.PropertyName("is_read") val is_read: Boolean = false, val created_at: Timestamp? = null,
+    val group_id: String = "", val title: String = "", val body: String = "", val occurrence_day: String = "")
 data class GroupSnapshot(val user: User, val group: Group, val members: List<GroupMember>, val dogs: List<Dog>,
-    val todos: List<Todo>, val logs: List<TodoLog>, val day: String)
+    val todos: List<Todo>, val logs: List<TodoLog>, val day: String, val formerMembers: List<FormerGroupMember> = emptyList(), val changes: List<ChangeRequest> = emptyList())
 
 fun stableId(value: String): String = UUID.nameUUIDFromBytes(value.toByteArray(Charsets.UTF_8)).toString()
 fun Todo.isDue(day: LocalDate): Boolean = repeat_rule.frequency == "daily" ||
@@ -43,3 +49,9 @@ data class CareRecord(val id: String = "", val group_id: String = "", val title:
 data class CareHistoryItem(val id: String, val title: String, val dogId: String?, val actor: String,
     val performedAt: Timestamp, val day: String, val todoId: String? = null)
 fun validOptionalTime(value: String) = value.isEmpty() || Regex("([01][0-9]|2[0-3]):[0-5][0-9]").matches(value)
+
+data class FormerGroupMember(val user_id: String = "", val display_name: String = "", val left_at: Timestamp? = null)
+
+fun GroupSnapshot.memberName(uid: String): String = if (uid == user.id) user.name else
+    members.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?:
+    formerMembers.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?: "가족 구성원"

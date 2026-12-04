@@ -37,6 +37,7 @@ keystore.properties
 .firebase/
 *-debug.log
 *-debug.*.log
+*-debug *.log
 *.hprof
 
 # Local-only Git setup guide

@@ -143,3 +143,11 @@ exports.cleanAbandonedPhotos = onSchedule({...options,schedule:'every 24 hours',
     }
   }
 });
+
+Object.assign(exports, require('./groups'));
+
+Object.assign(exports, require('./todo-changes'));
+
+Object.assign(exports, require('./care-requests'));
+
+Object.assign(exports, require('./push'));
