@@ -82,7 +82,7 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
             try { action() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                mutable.value = mutable.value.copy(error = when ((e as? FirebaseFirestoreException)?.code) {
+                mutable.value = mutable.value.copy(error = if (e is UserFacingException) e.message else when ((e as? FirebaseFirestoreException)?.code) {
                     FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요."
                     FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
                     else -> groupActionError(e)
@@ -99,7 +99,12 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
         if (snapshot.group.id != groupId || snapshot.day != day) return
         write { repository.setCompleted(groupId, id, day, completed) }
     }
+    fun addDog(dog: Dog) = write { repository.addDog(dog) }
     fun saveDog(dog: Dog) = write { repository.saveDog(dog) }
+    fun updateMyName(groupId: String, name: String) = write { repository.updateMyName(groupId, name) }
+    /** Runs another repository action (profile photos) with the same busy/error handling. */
+    fun perform(action: suspend () -> Unit) = write(action)
+    fun deleteDog(groupId: String, dogId: String) = write { repository.deleteDog(groupId, dogId) }
 }
 
 @Composable
@@ -195,13 +200,27 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val accountKey = "group_${account.uid}_${snapshot.group.id}"
     val controller = remember(accountKey) { CareController(LocalCareStore(context, accountKey), false) }
     val draft = remember(accountKey) { LocalCareStore(context, "setup_${account.uid}").load() }
-    LaunchedEffect(snapshot) {
+    val profiles = remember(accountKey) { FirebaseProfilePhotoRepository(context, account.uid, snapshot.group.id) }
+    val profileFiles = remember(accountKey) { mutableStateMapOf<String, String>() }
+    val profilePaths = (snapshot.dogs.map { it.photo } + snapshot.members.map { it.photo }).filter { it.isNotBlank() }.toSet()
+    LaunchedEffect(profilePaths) {
+        for (path in profilePaths) if (path !in profileFiles) {
+            try { profileFiles[path] = profiles.localFile(path) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { } // Shown as the initial avatar; retried on the next snapshot.
+        }
+    }
+    fun profileFile(path: String): String? = path.takeIf { it.isNotBlank() }?.let { profileFiles[it] }
+    val downloaded = profileFiles.toMap()
+    LaunchedEffect(snapshot, downloaded) {
         val local = controller.state
         fun mapped(id: String) = stableId("${snapshot.group.id}:dog:$id")
         val localPhotos = if (local.ready) local.photos else draft?.photos.orEmpty().map { it.copy(petId = mapped(it.petId)) }
         controller.restore(CareState(ready = true, nickname = snapshot.user.name, groupName = snapshot.group.name,
+            // A shared photo wins. Older device-only photos from setup still show on that device.
             pets = snapshot.dogs.map { dog -> Pet(dog.id, dog.name,
-                local.pets.find { it.id == dog.id }?.photo?.takeIf { it.isNotBlank() }
+                if (dog.photo.isNotBlank()) downloaded[dog.photo].orEmpty()
+                else local.pets.find { it.id == dog.id }?.photo?.takeIf { it.isNotBlank() && !profiles.isCached(it) }
                     ?: draft?.pets?.find { mapped(it.id) == dog.id }?.photo.orEmpty()) },
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
@@ -274,7 +293,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         }catch(e:CancellationException){throw e}
         catch(_:Exception){carePage="notifications";noticeInfo="알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.";onPushConsumed()}
     }
-    var editingDog by remember { mutableStateOf<Dog?>(null) }
+    var editingProfile by remember(snapshot.group.id) { mutableStateOf(false) }
+    var editingDog by remember(snapshot.group.id) { mutableStateOf<Pair<Dog, Boolean>?>(null) } // dog to isNew
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
             trackColor = DogsTheme.colors.divider)
@@ -296,7 +316,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onOpenNotifications = {careModel.clearMessage();carePage="notifications"}, unreadNotifications=careUi.data.unread,
             receivedRequestsContent = {CareHomeRequests(snapshot,careUi,::openRequests,{careSelected=it;carePage="detail"},{request,accepted->if(!ui.syncing)careModel.respond(snapshot,request,accepted)})},
             pendingChangeCount = snapshot.changes.count { it.status=="pending" && (canManageTodos || it.proposer_id==account.uid) },
-            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id } }, cloudBusy = ui.busy || ui.syncing,
+            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id }?.let { it to false } }, cloudBusy = ui.busy || ui.syncing,
+            onAddDog = { editingDog = Dog(id = UUID.randomUUID().toString(), group_id = snapshot.group.id) to true },
+            onEditProfile = { editingProfile = true },
+            memberPhoto = { uid -> profileFile(snapshot.members.find { it.user_id == uid }?.photo.orEmpty()) },
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
             pushSettingsContent = { PushSettings() },
@@ -355,25 +378,64 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                 model.refresh()
             }
         }, onRefresh = model::refresh, onDismiss = { showManagement = false })
-    editingDog?.let { dog -> DogDialog(dog, onDismiss = { editingDog = null }, onSave = { model.saveDog(it); editingDog = null }) }
+    editingDog?.let { (dog, isNew) ->
+        val canDelete = !isNew && canManageTodos && snapshot.dogs.size > 1
+        val current = snapshot.dogs.find { it.id == dog.id }
+        DogDialog(dog, isNew, canDelete, linkedTodos = snapshot.todos.count { it.dog_id == dog.id },
+            photo = if (isNew || current == null) null else ProfilePhotoState(profileFile(current.photo), current.photo.isNotBlank(), ui.busy || ui.syncing,
+                onPick = { uri -> model.perform { profiles.upload(uri, dog.id) } }, onRemove = { model.perform { profiles.remove(dog.id) } }),
+            onDismiss = { editingDog = null }, onSave = { if (isNew) model.addDog(it) else model.saveDog(it); editingDog = null },
+            onDelete = { if (!ui.syncing) model.deleteDog(snapshot.group.id, dog.id); editingDog = null },
+            deleteHint = when {
+                isNew -> null
+                !canManageTodos -> "반려견 삭제는 그룹장만 할 수 있어요."
+                snapshot.dogs.size <= 1 -> "마지막 반려견은 삭제할 수 없어요."
+                else -> null
+            })
+    }
+    if (editingProfile) {
+        val me = snapshot.members.find { it.user_id == account.uid }
+        MyProfileDialog(snapshot.user.name, ProfilePhotoState(profileFile(me?.photo.orEmpty()), !me?.photo.isNullOrBlank(), ui.busy || ui.syncing,
+            onPick = { uri -> model.perform { profiles.upload(uri, null) } }, onRemove = { model.perform { profiles.remove(null) } }),
+            onSaveName = { model.updateMyName(snapshot.group.id, it); editingProfile = false }, onDismiss = { editingProfile = false })
+    }
 }
 
-@Composable private fun DogDialog(dog: Dog, onDismiss: () -> Unit, onSave: (Dog) -> Unit) {
+@Composable private fun DogDialog(dog: Dog, isNew: Boolean, canDelete: Boolean, linkedTodos: Int, photo: ProfilePhotoState?,
+    onDismiss: () -> Unit, onSave: (Dog) -> Unit, onDelete: () -> Unit, deleteHint: String?) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = MaterialTheme.colorScheme.background,
+            title = { Text("${dog.name}을(를) 삭제할까요?", style = MaterialTheme.typography.titleLarge) },
+            text = { Text(listOfNotNull(
+                if (linkedTodos > 0) "${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요." else null,
+                "태그된 사진은 '공통'으로 옮겨지고, 지난 완료 기록은 남아요.",
+                "삭제하면 되돌릴 수 없어요.").joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }, Modifier.testTag("confirm-delete-dog")) {
+                Text("삭제", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } })
+        return
+    }
     var name by remember { mutableStateOf(dog.name) }
     var breed by remember { mutableStateOf(dog.breed) }
     var birth by remember { mutableStateOf(dog.birth.orEmpty()) }
     var weight by remember { mutableStateOf(dog.weight?.toString().orEmpty()) }
     var error by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("반려견 정보", style = MaterialTheme.typography.titleLarge) }, text = {
+        title = { Text(if (isNew) "반려견 추가" else "반려견 정보", style = MaterialTheme.typography.titleLarge) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (photo != null) ProfilePhotoEditor(dog.name, photo, dogId = dog.id)
+            else if (isNew) Text("사진은 추가한 뒤 정보 수정에서 등록할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
             DogsTextField("이름", name, { name = it.take(20) }, isError = error && name.isBlank())
             DogsTextField("견종 (선택)", breed, { breed = it.take(60) })
             DogsTextField("생일 (선택)", birth, { birth = it.take(10) }, placeholder = "2021-03-14")
             DogsTextField("체중 kg (선택)", weight, { weight = it.take(8) }, placeholder = "3.2",
                 error = if (error) "이름, 생일(YYYY-MM-DD) 또는 체중(0~200)을 확인해 주세요." else null)
+            if (canDelete) TextLink("이 반려견 삭제", { confirmDelete = true }, Modifier.testTag("delete-dog"),
+                color = MaterialTheme.colorScheme.error, trailing = DogsIcons.Trash)
+            else deleteHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary) }
         }
-    }, confirmButton = { PrimaryButton("저장", {
+    }, confirmButton = { PrimaryButton(if (isNew) "추가" else "저장", {
         val parsedWeight = weight.toDoubleOrNull()
         val valid = name.isNotBlank() && (birth.isBlank() || runCatching { LocalDate.parse(birth) }.isSuccess) &&
             (weight.isBlank() || (parsedWeight != null && parsedWeight > 0 && parsedWeight <= 200))

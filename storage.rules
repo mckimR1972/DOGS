@@ -18,5 +18,16 @@ service firebase.storage {
         request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
       allow update, delete, list: if false;
     }
+    // Profile photos: uploader-only staging, server publishes a re-encoded copy that the family reads.
+    match /groups/{gid}/profileUploads/{uid}/{name} {
+      allow create: if resource == null && member(gid) && request.auth.uid == uid &&
+        name.matches('[A-Za-z0-9_-]{1,128}[.]jpg') &&
+        request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
+      allow get, update, delete, list: if false;
+    }
+    match /groups/{gid}/profiles/{name} {
+      allow get: if member(gid);
+      allow create, update, delete, list: if false;
+    }
   }
 }

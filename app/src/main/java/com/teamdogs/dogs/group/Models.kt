@@ -10,7 +10,8 @@ data class User(val id: String = "", val email: String = "", val name: String = 
     val active_group_id: String? = null, val schema_version: Long = 2)
 data class Group(val id: String = "", val name: String = "", val leader_id: String = "", val invite_code: String? = null,
     val timezone: String = "Asia/Seoul", val created_at: Timestamp? = null)
-data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null, val display_name: String = "")
+data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null, val display_name: String = "",
+    val photo: String = "")
 data class Dog(val id: String = "", val group_id: String = "", val name: String = "", val breed: String = "",
     val birth: String? = null, val weight: Double? = null, val photo: String = "")
 data class RepeatRule(val frequency: String = "daily", val weekdays: List<Int> = emptyList())

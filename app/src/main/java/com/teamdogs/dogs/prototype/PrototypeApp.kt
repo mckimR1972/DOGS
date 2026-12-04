@@ -56,6 +56,9 @@ fun PrototypeApp(
     onSetTaskCompleted: ((String, Boolean) -> Unit)? = null,
     onCreateTask: ((String, String, String) -> Boolean)? = null, onRefresh: (() -> Unit)? = null,
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
+    onAddDog: (() -> Unit)? = null,
+    onEditProfile: (() -> Unit)? = null,
+    memberPhoto: (String) -> String? = { null },
     onInvite: (() -> Unit)? = null,
     onManageGroup: (() -> Unit)? = null,
     onAddTodo: (() -> Unit)? = null,
@@ -199,7 +202,8 @@ fun PrototypeApp(
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
                             onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
-                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent)
+                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent, onAddDog = onAddDog,
+                            onEditProfile = onEditProfile, memberPhoto = memberPhoto)
                     }
                 }
             }
@@ -409,6 +413,9 @@ private fun ColumnScope.GroupTab(
     controller: CareController, onExit: () -> Unit, onInvite: () -> Unit,
     onManageGroup: (() -> Unit)?, busy: Boolean,
     pushSettingsContent: (@Composable () -> Unit)? = null,
+    onAddDog: (() -> Unit)? = null,
+    onEditProfile: (() -> Unit)? = null,
+    memberPhoto: (String) -> String? = { null },
 ) {
     val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
         else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
@@ -436,6 +443,7 @@ private fun ColumnScope.GroupTab(
             }
         }
     }
+    onAddDog?.let { add -> SecondaryButton("반려견 추가", add, Modifier.fillMaxWidth().testTag("add-dog"), enabled = !busy, icon = DogsIcons.Plus) }
     if (cloudGroup == null) TextLink("초기 설정 다시 보기", controller::startSetup)
     SectionHeader("함께 돌봐요", count = members.size)
     Column {
@@ -444,7 +452,9 @@ private fun ColumnScope.GroupTab(
             val leader = (cloudGroup == null && index == 0) || cloudGroup?.members?.getOrNull(index)?.role == "leader"
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PersonAvatar(name, 40.dp)
+                val photo = cloudGroup?.members?.getOrNull(index)?.user_id?.let(memberPhoto)
+                if (photo != null) LocalPhoto(photo, "$name 프로필 사진", Modifier.size(40.dp).clip(CircleShape))
+                else PersonAvatar(name, 40.dp)
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (leader) Box(Modifier.clip(CircleShape).background(DogsTheme.colors.doneContainer).padding(horizontal = 10.dp, vertical = 4.dp)) {
                     Text("그룹장", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.onDoneContainer)
@@ -462,6 +472,7 @@ private fun ColumnScope.GroupTab(
     }
     if (cloudGroup != null) Text(if (isLeader) "나는 이 그룹의 그룹장이에요." else "나는 이 그룹의 멤버예요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+    onEditProfile?.let { TextLink("내 프로필 (사진·이름)", it, Modifier.testTag("edit-profile"), trailing = DogsIcons.ChevronRight) }
     SectionHeader("돌봄 알림")
     Text(if (notificationsEnabled) "알림이 허용되어 있어요." else "알림을 허용하면 돌봄 소식을 받을 수 있어요.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

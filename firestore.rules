@@ -88,8 +88,10 @@ service cloud.firestore {
             && d.photo is string && d.photo.size() <= 2048;
         }
         allow read: if member(gid);
-        allow create, update: if memberAfter(gid) && validDog();
-        // Dog deletion policy and referenced todos/photos must be agreed before enabling it.
+        // photo is a server-published Storage path (setProfilePhoto); clients never write it.
+        allow create: if memberAfter(gid) && validDog() && request.resource.data.photo == '';
+        allow update: if memberAfter(gid) && validDog() && request.resource.data.photo == resource.data.photo;
+        // deleteDog callable (leader only) removes the dog with its ToDos and untags its photos atomically.
         allow delete: if false;
       }
       match /todos/{tid} {

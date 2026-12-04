@@ -153,3 +153,5 @@ Object.assign(exports, require('./care-requests'));
 Object.assign(exports, require('./push'));
 
 Object.assign(exports, require('./todo-reminders'));
+
+Object.assign(exports, require('./profiles'));
