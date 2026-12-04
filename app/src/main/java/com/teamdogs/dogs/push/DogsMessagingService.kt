@@ -29,6 +29,7 @@ internal object PushNotifications {
         val now=System.currentTimeMillis()
         if(!p.canDisplay(uid,prefs.getString("uid",null),prefs.getString("group",null),prefs.getString("binding",null),
             prefs.getBoolean("enabled_${p.uid}",true),now))return
+        if(p.kind=="todo_due" && !prefs.getBoolean("due_enabled_${p.uid}",true))return
         val manager=NotificationManagerCompat.from(context)
         if(!manager.areNotificationsEnabled())return
         val seenKey="seen_${p.uid}_${p.notificationId}"

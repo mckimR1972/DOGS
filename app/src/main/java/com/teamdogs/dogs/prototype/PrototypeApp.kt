@@ -102,6 +102,7 @@ fun PrototypeApp(
         return
     }
     var tab by rememberSaveable(accountKey) { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable(accountKey) { mutableStateOf(false) }
     var selectedPet by rememberSaveable(accountKey) { mutableStateOf("") }
     var addTask by remember { mutableStateOf(false) }
     var detailPhoto by remember { mutableStateOf<PetPhoto?>(null) }
@@ -128,6 +129,11 @@ fun PrototypeApp(
     var nowMinutes by remember(zone) { mutableIntStateOf(minutesNow()) }
     LaunchedEffect(zone) { while (true) { nowMinutes = minutesNow(); delay(60_000) } }
 
+    if (showSettings) {
+        SettingsScreen(demo, cloudGroup?.user?.name ?: state.nickname, notificationsEnabled, onRequestNotifications,
+            onTestNotification, onEditProfile, pushSettingsContent, onExit, onBack = { showSettings = false })
+        return
+    }
     BackHandler(tab != 0) { tab = 0 }
     val tasks = state.tasks.filter { selectedPet.isEmpty() || it.petId == selectedPet }
         .sortedWith(compareBy<CareTask> { it.time.isBlank() }.thenBy { it.time })
@@ -177,6 +183,7 @@ fun PrototypeApp(
                 subtitle = if (tab == 0) subtitle else null) {
                 onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, "새로고침", it, enabled = !cloudBusy) }
                 BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
+                Box(Modifier.testTag("open-settings")) { BadgeIconButton(DogsIcons.Settings, "설정", { showSettings = true }) }
             }
             if (showPetFilters) PetFilters(state.pets, selectedPet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -482,24 +489,8 @@ private fun ColumnScope.GroupTab(
     }
     if (cloudGroup != null) Text(if (isLeader) "나는 이 그룹의 그룹장이에요." else "나는 이 그룹의 멤버예요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    onEditProfile?.let { TextLink("내 프로필 (사진·이름)", it, Modifier.testTag("edit-profile"), trailing = DogsIcons.ChevronRight) }
-    SectionHeader("돌봄 알림")
-    Text(if (notificationsEnabled) "알림이 허용되어 있어요." else "알림을 허용하면 돌봄 소식을 받을 수 있어요.",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
-        TextLink("테스트 알림 보내기", onTestNotification)
-    }
-    pushSettingsContent?.invoke()
-    Text("가족 소식은 상단 알림함에서도 확인할 수 있어요.",
+    Text("내 프로필·알림·로그아웃은 오른쪽 위 톱니바퀴(설정)에서 바꿀 수 있어요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    ListDivider(Modifier.padding(top = 8.dp))
-    TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        contentPadding = PaddingValues(horizontal = 0.dp)) {
-        Icon(DogsIcons.Logout, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
-        Text(if (demo) "샘플 체험 종료" else "로그아웃", style = MaterialTheme.typography.labelLarge)
-    }
     Spacer(Modifier.height(24.dp))
 }
 

@@ -36,6 +36,12 @@ class PushManager private constructor(private val context: Context) {
             NotificationChannel(CHANNEL,"가족 소식",NotificationManager.IMPORTANCE_DEFAULT))
     }
     private fun enabled(uid:String)=prefs.getBoolean("enabled_$uid",true)
+    /** This device only: whether ToDo time alerts ("돌봄 할 시간이에요") pop up. The inbox keeps them either way. */
+    fun timeAlertsEnabled(): Boolean = FirebaseAuth.getInstance().currentUser?.uid?.let { prefs.getBoolean("due_enabled_$it",true) } ?: true
+    fun setTimeAlertsEnabled(value:Boolean) {
+        val uid=FirebaseAuth.getInstance().currentUser?.uid ?: return
+        prefs.edit().putBoolean("due_enabled_$uid",value).commit()
+    }
     private fun nextRevision():Long = (prefs.getLong("revision",0)+1).also{prefs.edit().putLong("revision",it).commit()}
     private fun clearLocalBinding() {
         synchronized(PushNotifications) {
