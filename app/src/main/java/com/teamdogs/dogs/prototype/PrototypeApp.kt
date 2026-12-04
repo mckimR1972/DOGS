@@ -38,7 +38,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
-import com.teamdogs.dogs.tips.HealthTipNotice
 import com.teamdogs.dogs.tips.tipOfTheDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -314,8 +313,8 @@ private fun HomeTab(
                 }
                 Text(tip.text, Modifier.testTag("health-tip"), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("출처: ${tip.source}", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
-                Text(HealthTipNotice, style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
+                // The "consult a vet" notice lives in Settings → 앱 정보 to keep this card short.
+                Text("출처 · ${tip.source}", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
             }
         }
         Spacer(Modifier.height(24.dp))
