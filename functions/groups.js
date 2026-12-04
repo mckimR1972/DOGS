@@ -186,3 +186,32 @@ exports.changeGroupMembership=onCall(options,async r=>{
     return result;
   });
 });
+
+// Dog deletion cascades in one transaction: its own ToDos go with it, tagged photos become "공통".
+// Completion logs and manual care records keep their old dog_id as history.
+exports.deleteDog=onCall(options,async r=>{
+  const uid=uidOf(r),{groupId:gid,dogId}=r.data||{};
+  if(!id(gid)||!id(dogId))fail('invalid-argument','삭제할 반려견을 확인해 주세요.');
+  await limit(uid,'dog',30);
+  const g=db.doc(`groups/${gid}`),dog=g.collection('dogs').doc(dogId);
+  const out=await db.runTransaction(async tx=>{
+    const [group,member,user,current]=await tx.getAll(g,g.collection('members').doc(uid),db.doc(`users/${uid}`),dog);
+    if(!group.exists || group.get('status')==='closed' || !member.exists || user.get('active_group_id')!==gid)
+      fail('permission-denied','현재 그룹 구성원만 관리할 수 있어요.');
+    if(group.get('leader_id')!==uid)fail('permission-denied','그룹장만 반려견을 삭제할 수 있어요.');
+    if(!current.exists)return {deleted:false,todos:0,photos:0}; // Response-loss retry.
+    const [dogs,todos,photos]=await Promise.all([tx.get(g.collection('dogs').limit(2)),
+      tx.get(g.collection('todos').where('dog_id','==',dogId)),tx.get(g.collection('photos').where('dog_id','==',dogId))]);
+    if(dogs.size<2)fail('failed-precondition','마지막 반려견은 삭제할 수 없어요.');
+    if(todos.size+photos.size>450)fail('failed-precondition','연결된 일정·사진이 너무 많아요. 일부를 정리한 뒤 다시 시도해 주세요.');
+    for(const t of todos.docs)tx.delete(t.ref);
+    for(const p of photos.docs)tx.update(p.ref,{dog_id:null,updated_at:stamp()});
+    tx.delete(dog);
+    return {deleted:true,todos:todos.size,photos:photos.size,profile:current.get('photo')||''};
+  });
+  const {profile,...result}=out;
+  if(/^groups\/[A-Za-z0-9_-]+\/profiles\/[A-Za-z0-9_-]+\.jpg$/.test(profile||'') && profile.startsWith(`groups/${gid}/`))
+    await require('firebase-admin/storage').getStorage().bucket(process.env.PHOTO_BUCKET || `${process.env.GCLOUD_PROJECT || 'dogs-dev-f9a4e'}.firebasestorage.app`)
+      .file(profile).delete({ignoreNotFound:true});
+  return result;
+});

@@ -44,6 +44,7 @@ class PrototypeFlowTest {
         compose.onNodeWithTag("tab-3").performClick()
         compose.onNodeWithText("함께 돌봐요").assertIsDisplayed()
         assertEquals(0, requests)
+        compose.onNodeWithTag("open-settings").performClick()
         compose.onNodeWithText("알림 권한 설정").performScrollTo().performClick()
         assertEquals(1, requests)
     }

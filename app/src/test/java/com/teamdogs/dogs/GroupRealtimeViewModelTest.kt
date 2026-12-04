@@ -26,6 +26,9 @@ class GroupRealtimeViewModelTest {
         }
         override suspend fun saveSetup(state:CareState):GroupSnapshot=error("unused")
         override suspend fun saveDog(dog:Dog){}
+        override suspend fun addDog(dog:Dog){}
+        override suspend fun updateMyName(groupId:String,name:String){}
+        override suspend fun deleteDog(groupId:String,dogId:String){}
         override suspend fun setCompleted(groupId:String,todoId:String,day:String,completed:Boolean){writes+=completed;delay(100)}
     }
     @Test fun receivesRemoteChangesAndStopsAllSubscriptionsOnBackground()=runTest(dispatcher){

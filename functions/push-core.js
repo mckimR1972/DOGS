@@ -3,7 +3,10 @@ const {Timestamp, FieldValue} = require('firebase-admin/firestore');
 const {HttpsError} = require('firebase-functions/v2/https');
 const {authenticated} = require('./policy');
 const WINDOW_MS = 600000;
-const TYPES = new Set(['care_request','care_result','change_request','change_result','todo_created','todo_changed']);
+const TYPES = new Set(['care_request','care_result','change_request','change_result','todo_created','todo_changed','todo_due']);
+// Only time reminders carry display text (ToDo title and time); other pushes stay content-free.
+const displayFields = n => n.type === 'todo_due' && typeof n.body === 'string' && n.body.trim()
+  ? {kind:'todo_due', text:n.body.slice(0,120)} : {};
 const hash = value => createHash('sha256').update(value).digest('hex');
 const idOK = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const invalidToken = code => ['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(code);
@@ -82,7 +85,7 @@ function createPushEngine(db, send, {now = Date.now, warn = () => {}} = {}) {
         if (['sent','permanent_failure'].includes(s?.status)) return null;
         if (s?.status==='sending' && s.lease_until.toMillis()>now()) return {busy:true};
         tx.set(stateRef,{status:'sending',lease_id:leaseId,lease_until:Timestamp.fromMillis(now()+180000),updated_at:stamp()});
-        return {token:d.token,binding:d.binding_id,expires:n.created_at.toMillis()+WINDOW_MS,groupId:n.group_id};
+        return {token:d.token,binding:d.binding_id,expires:n.created_at.toMillis()+WINDOW_MS,groupId:n.group_id,display:displayFields(n)};
       });
       if (!claim) continue;
       if (claim.busy) {retry=true;continue;}
@@ -90,7 +93,7 @@ function createPushEngine(db, send, {now = Date.now, warn = () => {}} = {}) {
       // External FCM calls must stay outside transactions, which Firestore may repeat.
       try {
         await send({token:claim.token,data:{recipient_uid:uid,notification_id:nid,group_id:claim.groupId,
-          binding_id:claim.binding,expires_at:String(claim.expires)},android:{priority:'high',ttl:Math.max(0,claim.expires-now())}});
+          binding_id:claim.binding,expires_at:String(claim.expires),...claim.display},android:{priority:'high',ttl:Math.max(0,claim.expires-now())}});
       } catch (error) {
         await db.runTransaction(async tx => {
           const [state,current]=await tx.getAll(stateRef,device.ref);

@@ -13,10 +13,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val context=LocalContext.current
     val manager=remember {PushManager.get(context)}
     val state by manager.state.collectAsStateWithLifecycle()
-    PushSettingsContent(state,manager::setEnabled,manager::sync)
+    var timeAlerts by remember { mutableStateOf(manager.timeAlertsEnabled()) }
+    PushSettingsContent(state,manager::setEnabled,manager::sync,timeAlerts) { manager.setTimeAlertsEnabled(it); timeAlerts=it }
 }
 
-@Composable internal fun PushSettingsContent(state:PushSettingsState,onEnabled:(Boolean)->Unit,onRetry:()->Unit) {
+@Composable internal fun PushSettingsContent(state:PushSettingsState,onEnabled:(Boolean)->Unit,onRetry:()->Unit,
+    timeAlerts:Boolean?=null,onTimeAlerts:(Boolean)->Unit={}) {
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             Text("가족 소식 푸시",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
@@ -25,6 +27,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         Text("이 기기의 요청·제안·일정 변경 알림",style=MaterialTheme.typography.bodySmall)
         Text(state.message,style=MaterialTheme.typography.bodySmall)
         TextButton(onClick=onRetry) {Text("푸시 연결 다시 확인")}
-        Text("ToDo 시간 알림은 다음 단계에서 연결돼요.",style=MaterialTheme.typography.bodySmall)
+        if(timeAlerts!=null) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Text("돌봄 시간 알림",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+                Switch(timeAlerts && state.enabled,onTimeAlerts,Modifier.testTag("time-alert-toggle"),enabled=state.enabled)
+            }
+            Text(if(state.enabled)"ToDo 예정 시간이 되면 이 기기에 알려 드려요. 끄면 알림함에만 남아요."
+                else "가족 소식 푸시를 켜야 시간 알림도 받을 수 있어요.",style=MaterialTheme.typography.bodySmall)
+        }
     }
 }
