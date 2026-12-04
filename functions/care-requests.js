@@ -11,7 +11,7 @@ const id=v=>typeof v==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const fail=(c,m)=>{throw new HttpsError(c,m)};
 const dateOK=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 function today(zone){return new Intl.DateTimeFormat('en-CA',{timeZone:zone||'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
-function due(todo,day){return todo.repeat_rule?.frequency==='daily' || todo.repeat_rule?.weekdays?.includes(new Date(day+'T12:00:00Z').getUTCDay()||7)}
+const {dueOn:due}=require('./schedule');
 function input(r){const uid=authenticated(r.auth),d=r.data||{};
  if(!id(d.groupId)||!id(d.requestId))fail('invalid-argument','요청 정보를 확인해 주세요.');
  return {uid,d,g:db.doc(`groups/${d.groupId}`),ref:db.doc(`groups/${d.groupId}/requests/${d.requestId}`)};}

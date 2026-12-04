@@ -131,4 +131,4 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 
 ## FCM 서버 전용 문서
 
-`pushDevices`, `pushTokenIndex`, `pushDeliveries`는 서버 전용이다. 알림 원본은 기존 `users/{uid}/notifications/{nid}`를 유지한다. 사용자 문서의 허용 필드를 늘리지 않는다. 필드·소유권·10분 제한·기기별 설정 계약은 [FCM_PUSH.md](FCM_PUSH.md)에 정의한다.
+`pushDevices`, `pushTokenIndex`, `pushDeliveries`는 서버 전용이다. ToDo 시간 알림 커서 `system/todoReminderCursor`도 서버 전용이며, 시간 알림은 기존 notifications에 `type=todo_due`, `ref_id`=ToDo, `occurrence_day`로 저장한다([TODO_REMINDER.md](TODO_REMINDER.md)). 알림 원본은 기존 `users/{uid}/notifications/{nid}`를 유지한다. 사용자 문서의 허용 필드를 늘리지 않는다. 필드·소유권·10분 제한·기기별 설정 계약은 [FCM_PUSH.md](FCM_PUSH.md)에 정의한다.

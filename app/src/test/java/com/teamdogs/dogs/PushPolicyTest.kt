@@ -22,6 +22,25 @@ class PushPolicyTest {
         assertFalse(p.canDisplay("alice","alice","family","session1",true,610000))
         assertFalse(p.copy(expiresAt=9_999_999).canDisplay("alice","alice","family","session1",true,1))
     }
+    @Test fun familyNewsUsesGenericTextWithoutPublicVersion() {
+        val shown=PushEnvelope.parse(data)!!.display()
+        assertEquals("DOGS · 가족 소식",shown.title)
+        assertEquals("새 돌봄 소식이 있어요. 앱에서 확인해 주세요.",shown.text)
+        assertNull(shown.publicTitle)
+    }
+    @Test fun timeReminderShowsTodoTextAndHidesItOnLockScreen() {
+        val shown=PushEnvelope.parse(data+mapOf("kind" to "todo_due","text" to "저녁 산책 · 19:00"))!!.display()
+        assertEquals("돌봄 할 시간이에요",shown.title)
+        assertEquals("저녁 산책 · 19:00",shown.text)
+        assertEquals("돌봄 할 시간이에요",shown.publicTitle)
+    }
+    @Test fun unknownKindOrBlankTextFallsBackToGenericNotice() {
+        assertNull(PushEnvelope.parse(data+mapOf("kind" to "other","text" to "x"))!!.text)
+        assertNull(PushEnvelope.parse(data+mapOf("kind" to "todo_due","text" to "  "))!!.kind)
+        assertNull(PushEnvelope.parse(data+("text" to "no kind"))!!.text)
+        assertEquals(120,PushEnvelope.parse(data+mapOf("kind" to "todo_due","text" to "가".repeat(300)))!!.text!!.length)
+        assertEquals("DOGS · 가족 소식",PushEnvelope.parse(data+("kind" to "todo_due"))!!.display().title)
+    }
     @Test fun MalformedAndTraversalPayloadsRejected() {
         assertNull(PushEnvelope.parse(data-"binding_id"))
         assertNull(PushEnvelope.parse(data+("notification_id" to "../private")))

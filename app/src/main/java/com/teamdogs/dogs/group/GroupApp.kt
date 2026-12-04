@@ -259,6 +259,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
             "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
             "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()}\n${todo.note}"}?:run{noticeInfo="이미 삭제된 일정이에요."}
+            "todo_due" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="돌봄 할 시간이에요\n${todo.title}\n${listOf(notice.occurrence_day,todo.due_at).filter{it.isNotBlank()}.joinToString(" ")}\n${todo.note}".trim()}?:run{noticeInfo="이미 삭제된 일정이에요."}
             else -> noticeInfo="${notice.title}\n${notice.body}"
         }
     }

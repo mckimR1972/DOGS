@@ -31,6 +31,7 @@ service cloud.firestore {
     match /inviteCodeIndex/{id} { allow read, write: if false; }
     match /groupOperations/{id} { allow read, write: if false; }
     match /groupRateLimits/{id} { allow read, write: if false; }
+    match /system/{id} { allow read, write: if false; } // Server-only cursors (ToDo reminders).
     match /users/{uid} {
       function validUser() {
         let d = request.resource.data;
