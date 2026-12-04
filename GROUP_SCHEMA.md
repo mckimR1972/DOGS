@@ -138,4 +138,5 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 - 반려견 `dogs.photo`, 멤버 `members.photo`(본인 `users.profile_img`에도 같은 값)는 Storage 경로 `groups/{gid}/profiles/{uploadId}.jpg`다. 빈 문자열이면 사진 없음.
 - 앱은 `groups/{gid}/profileUploads/{uid}/{uploadId}.jpg`(본인만 생성, 5MB 이하 JPEG, 읽기 불가)에 올리고 `setProfilePhoto({groupId, target:'dog'|'me', dogId?, uploadId|null})`를 호출한다. 서버가 512px 정사각 JPEG로 다시 만들어 게시하고, 이전 파일과 임시 파일을 지운다. `uploadId`가 null이면 사진 삭제.
 - 게시된 프로필 사진은 그룹 멤버만 인증된 SDK로 읽는다(공개 다운로드 토큰 없음).
+- 업로드가 중간에 끊겨 남은 임시 파일(`profileUploads`)은 매일 도는 `cleanAbandonedPhotos`가 만든 지 하루 지난 것만 지운다(`functions/profile-cleanup.js`).
 - `updateMyName({groupId, name})`은 `users.name`과 `members.display_name`을 함께 바꾼다.

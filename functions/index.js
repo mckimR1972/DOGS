@@ -142,6 +142,9 @@ exports.cleanAbandonedPhotos = onSchedule({...options,schedule:'every 24 hours',
       await doc.ref.update({status:'deleted',updated_at:stamp(),cleanup_at:FieldValue.delete()});
     }
   }
+  // Same daily job (no extra Cloud Scheduler slot): interrupted profile photo uploads.
+  try { const removed=await require('./profile-cleanup').cleanProfileUploads(); if(removed)console.log('profile_uploads_cleaned',{removed}); }
+  catch(e) { console.error('profile_upload_cleanup_failed',e); }
 });
 
 Object.assign(exports, require('./groups'));

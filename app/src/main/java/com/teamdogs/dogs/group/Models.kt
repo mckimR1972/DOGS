@@ -56,3 +56,15 @@ data class FormerGroupMember(val user_id: String = "", val display_name: String 
 fun GroupSnapshot.memberName(uid: String): String = if (uid == user.id) user.name else
     members.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?:
     formerMembers.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?: "가족 구성원"
+
+/** Text shown when a "돌봄 할 시간이에요" alert is opened: says whether that occurrence is already done. */
+fun dueNoticeText(todo: Todo?, log: TodoLog?, day: String, doneBy: String?, doneAt: String?): String {
+    val title = todo?.title ?: log?.title?.takeIf { it.isNotBlank() }
+    if (log != null) return listOfNotNull("이미 완료됐어요", title,
+        listOfNotNull(doneBy, doneAt?.let { "${it}에 완료" }).joinToString(" · ").takeIf { it.isNotBlank() }).joinToString("\n")
+    if (todo == null) return "이미 삭제된 일정이에요."
+    return listOf("돌봄 할 시간이에요", todo.title, listOf(day, todo.due_at).filter { it.isNotBlank() }.joinToString(" "), todo.note)
+        .filter { it.isNotBlank() }.joinToString("\n")
+}
+fun doneTime(at: Timestamp, timezone: String): String = at.toDate().toInstant().atZone(ZoneId.of(timezone))
+    .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))

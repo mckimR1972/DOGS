@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
+import com.teamdogs.dogs.tips.HealthTipNotice
+import com.teamdogs.dogs.tips.tipOfTheDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -293,12 +295,20 @@ private fun HomeTab(
         if (recentPhotosContent != null) recentPhotosContent(selectedPet, onOpenPhotos)
         else PhotoGrid(photos.take(3), state.pets, demo, onClick = onPhoto)
         ListDivider(Modifier.padding(top = 12.dp))
+        val today = LocalDate.now(zone)
+        var tipOffset by remember(today) { mutableIntStateOf(0) }
+        val tip = tipOfTheDay(today, tipOffset)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(DogsIcons.Bulb, null, tint = DogsTheme.colors.done)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("오늘의 돌봄 팁", style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
-                Text("완료한 돌봄은 바로 체크해 주세요. 가족이 같은 일을 두 번 하지 않도록 도와줘요.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("오늘의 건강 팁", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
+                    TextLink("다른 팁", { tipOffset++ }, Modifier.testTag("next-tip"))
+                }
+                Text(tip.text, Modifier.testTag("health-tip"), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("출처: ${tip.source}", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
+                Text(HealthTipNotice, style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
             }
         }
         Spacer(Modifier.height(24.dp))

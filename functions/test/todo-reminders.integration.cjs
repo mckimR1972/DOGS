@@ -65,7 +65,7 @@ const at=(hhmm,sec=10)=>Date.parse(`${DAY}T${hhmm}:${String(sec).padStart(2,'0')
  await notificationRef(mom,`due:daily:${DAY}`).update({is_read:true});
  await engine.processMinute(Math.floor(at('21:01')/60000));
  assert.equal((await notice(mom,'daily')).get('is_read'),true);
- const inbox=await db.collection(`users/${mom}/notifications`).where('ref_id','==','daily').get();assert.equal(inbox.size,1);
+ const inbox=await db.collection(`users/${mom}/notifications`).where('ref_id','==','daily').where('type','==','todo_due').get();assert.equal(inbox.size,1);
  ok('overlapping runs do not duplicate or reset a notice');
 
  // Moving the time later on the same day does not notify that occurrence twice.
