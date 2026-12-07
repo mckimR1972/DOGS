@@ -25,11 +25,64 @@ class GroupRealtimeViewModelTest {
             try { if(failure){failure=false;error("disconnected")};emitAll(events) } finally {active--}
         }
         override suspend fun saveSetup(state:CareState):GroupSnapshot=error("unused")
-        override suspend fun saveDog(dog:Dog){}
+        var dogError:Exception?=null;var dogCalls=0
+        var whileDeleting:(suspend ()->Unit)?=null
+        override suspend fun saveDog(dog:Dog){dogCalls++;dogError?.let{throw it}}
         override suspend fun addDog(dog:Dog){}
         override suspend fun updateMyName(groupId:String,name:String){}
-        override suspend fun deleteDog(groupId:String,dogId:String){}
+        override suspend fun deleteDog(groupId:String,dogId:String){dogCalls++;whileDeleting?.invoke();dogError?.let{throw it}}
         override suspend fun setCompleted(groupId:String,todoId:String,day:String,completed:Boolean){writes+=completed;delay(100)}
+    }
+    private fun withDogs(vararg ids:String)=snapshot().copy(dogs=ids.map{Dog(id=it,group_id="g",name=it)})
+    @Test fun writeReportsSuccessOrTheFailureSentenceExactlyOnce()=runTest(dispatcher){
+        val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
+        repo.events.emit(GroupUpdate(withDogs("d")));runCurrent()
+        val results=mutableListOf<String?>()
+        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        assertEquals(listOf<String?>(null),results);assertNull(vm.state.value.error)
+        repo.dogError=UserFacingException("이름을 다시 확인해 주세요.")
+        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        assertEquals(listOf(null,"이름을 다시 확인해 주세요."),results)
+        assertEquals("이름을 다시 확인해 주세요.",vm.state.value.error);assertFalse(vm.state.value.busy)
+        // The next live snapshot clears the screen-wide error; the sentence already handed to the dialog is what stays.
+        repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
+        assertNull(vm.state.value.error);assertEquals(2,results.size)
+        vm.stop();runCurrent()
+    }
+    @Test fun writeWhileReconnectingIsRefusedWithoutCallingTheServer()=runTest(dispatcher){
+        val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
+        repo.events.emit(GroupUpdate(withDogs("d"),fromCache=true));runCurrent()
+        val results=mutableListOf<String?>()
+        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        assertEquals(0,repo.dogCalls);assertEquals(1,results.size);assertNotNull(results.single())
+        vm.stop();runCurrent()
+    }
+    @Test fun deleteThatFailsAfterTheServerAlreadyRemovedTheDogCountsAsDone()=runTest(dispatcher){
+        val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
+        repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
+        val results=mutableListOf<String?>()
+        repo.dogError=UserFacingException("삭제하지 못했어요.")
+        // The server's list without the dog arrives while the call is still out; the error answer comes after it.
+        repo.whileDeleting={repo.events.emit(GroupUpdate(withDogs("e")));delay(10)}
+        vm.deleteDog("g","d"){results+=it};advanceTimeBy(11);runCurrent()
+        assertEquals(listOf<String?>(null),results);assertNull(vm.state.value.error);assertFalse(vm.state.value.busy)
+        vm.stop();runCurrent()
+    }
+    @Test fun deleteFailureIsReportedWhileTheDogIsStillThereOrOnlyTheCacheLostIt()=runTest(dispatcher){
+        val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
+        repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
+        val results=mutableListOf<String?>()
+        repo.dogError=UserFacingException("삭제하지 못했어요.")
+        vm.deleteDog("g","d"){results+=it};runCurrent()
+        assertEquals(listOf<String?>("삭제하지 못했어요."),results)
+        // Error first, server list second: the screen-wide error leaves with the snapshot that confirms the delete.
+        repo.events.emit(GroupUpdate(withDogs("e")));runCurrent();assertNull(vm.state.value.error)
+        // A cached list that lacks the dog proves nothing about the server.
+        repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
+        repo.whileDeleting={repo.events.emit(GroupUpdate(withDogs("e"),fromCache=true));delay(10)}
+        vm.deleteDog("g","d"){results+=it};advanceTimeBy(11);runCurrent()
+        assertEquals(listOf<String?>("삭제하지 못했어요.","삭제하지 못했어요."),results)
+        vm.stop();runCurrent()
     }
     @Test fun receivesRemoteChangesAndStopsAllSubscriptionsOnBackground()=runTest(dispatcher){
         val repo=Fake();val vm=GroupViewModel(repo)

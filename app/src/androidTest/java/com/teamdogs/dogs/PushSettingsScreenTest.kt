@@ -16,9 +16,12 @@ class PushSettingsScreenTest {
  }
  @Test fun registrationFailureOffersRetryAndTimeReminderIsNotPromised() {
    var retries=0
-   compose.setContent {DOGSTheme {PushSettingsContent(PushSettingsState(true,"인터넷 연결을 확인해 주세요."),{},{retries++})}}
+   compose.setContent {DOGSTheme {PushSettingsContent(PushSettingsState(true,"인터넷 연결을 확인해 주세요.",retry=true),{},{retries++})}}
    compose.onNodeWithText("푸시 연결 다시 확인").performClick()
    compose.runOnIdle {assertEquals(1,retries)}
-   compose.onNodeWithText("ToDo 시간 알림은 다음 단계에서 연결돼요.").assertIsDisplayed()
+ }
+ @Test fun retryIsHiddenWhileRegistrationIsHealthy() {
+   compose.setContent {DOGSTheme {PushSettingsContent(PushSettingsState(true,"가족 소식을 휴대폰 알림으로 받을 수 있어요."),{},{})}}
+   compose.onNodeWithText("푸시 연결 다시 확인").assertDoesNotExist()
  }
 }

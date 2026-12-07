@@ -87,7 +87,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(todo.title, style = MaterialTheme.typography.bodyLarge)
-                            Text("${todo.repeat_rule.label()} · ${todo.due_at.ifBlank { "시간 미정" }}", style = MaterialTheme.typography.labelMedium,
+                            Text(todo.scheduleText(), style = MaterialTheme.typography.labelMedium,
                                 color = DogsTheme.colors.textTertiary)
                             Text(snapshot.dogs.find { it.id == todo.dog_id }?.name ?: "그룹 공통", style = MaterialTheme.typography.labelMedium)
                         }

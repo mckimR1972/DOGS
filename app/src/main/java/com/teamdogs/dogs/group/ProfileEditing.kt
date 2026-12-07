@@ -44,19 +44,22 @@ fun ProfilePhotoEditor(name: String, state: ProfilePhotoState, dogId: String? = 
     Text("가족 모두에게 보이는 사진이에요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 }
 
+/** [saving], [blocked], [error]: same meaning as in the dog dialog. The name is sent only when it changed. */
 @Composable
-internal fun MyProfileDialog(currentName: String, photo: ProfilePhotoState, onSaveName: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun MyProfileDialog(currentName: String, photo: ProfilePhotoState, onSaveName: (String) -> Unit, onDismiss: () -> Unit,
+    saving: Boolean = false, blocked: Boolean = false, error: String? = null) {
     var name by remember { mutableStateOf(currentName) }
     val invalid = name.isBlank() || name.trim().length > 20
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
         title = { Text("내 프로필", style = MaterialTheme.typography.titleLarge) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 ProfilePhotoEditor(currentName, photo)
-                DogsTextField("이름", name, { name = it.take(20) }, fieldModifier = Modifier.testTag("profile-name"),
+                DogsTextField("이름", name, { name = it.take(20) }, fieldModifier = Modifier.testTag("profile-name"), enabled = !saving,
                     error = if (invalid) "이름을 1~20자로 입력해 주세요." else null, helper = "가족 목록과 기록에 이 이름으로 보여요.")
+                DialogRequestStatus(saving, blocked, error)
             }
         },
         confirmButton = { PrimaryButton("저장", { if (name.trim() == currentName) onDismiss() else onSaveName(name.trim()) },
-            enabled = !invalid && !photo.busy) },
+            Modifier.testTag("save-profile"), enabled = !invalid && !photo.busy && !saving && !blocked) },
         dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } })
 }

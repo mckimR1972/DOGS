@@ -55,7 +55,6 @@ fun LoginScreen(
                         state.user != null -> {
                             Headline("로그인 완료", "${state.user.name}님, 반가워요!")
                             Text(state.user.email, style = MaterialTheme.typography.bodyMedium)
-                            Text(state.user.uid, style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                             PrimaryButton("로그아웃", onSignOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
                         }
                         else -> key(state.page) {

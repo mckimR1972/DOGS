@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.security.SecureRandom
 import java.util.UUID
 
-data class PushSettingsState(val enabled: Boolean = true, val message: String = "푸시 연결을 확인하고 있어요.")
+/** [retry]: registration is stuck, so the settings screen offers a manual retry next to the automatic one. */
+data class PushSettingsState(val enabled: Boolean = true, val message: String = "푸시 연결을 확인하고 있어요.", val retry: Boolean = false)
 class PushManager private constructor(private val context: Context) {
     companion object {
         const val CHANNEL = "dogs_family"
@@ -98,9 +99,9 @@ class PushManager private constructor(private val context: Context) {
                     }
                     break
                 } catch(e:TimeoutCancellationException) {
-                    mutable.value=PushSettingsState(wanted,"푸시 연결이 지연되고 있어요. 연결되면 다시 등록해요.")
+                    mutable.value=PushSettingsState(wanted,"푸시 연결이 지연되고 있어요. 연결되면 다시 등록해요.",retry=true)
                 } catch(e:CancellationException) {throw e}
-                catch(_:Exception) {mutable.value=PushSettingsState(wanted,"푸시 등록을 다시 시도하고 있어요. 인터넷 연결을 확인해 주세요.")}
+                catch(_:Exception) {mutable.value=PushSettingsState(wanted,"푸시 등록을 다시 시도하고 있어요. 인터넷 연결을 확인해 주세요.",retry=true)}
                 delay(minOf(5_000L * (1L shl minOf(attempt++,4)),60_000L))
             }
         }

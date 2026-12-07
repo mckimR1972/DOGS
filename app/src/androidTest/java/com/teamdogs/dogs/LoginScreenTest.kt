@@ -39,7 +39,8 @@ class LoginScreenTest {
         val user = SignedInUser("테스트 보호자", "test@example.com", "test-uid")
         compose.setContent { DOGSTheme { LoginScreen(AuthUiState(user = user), {}, { clicks++ }) } }
         compose.onNodeWithText("test@example.com").assertIsDisplayed()
-        compose.onNodeWithText("test-uid").assertIsDisplayed()
+        // The account id is an internal value; it is not shown to people.
+        compose.onNodeWithText("test-uid").assertDoesNotExist()
         compose.onNodeWithText("로그아웃").performClick()
         assertEquals(1, clicks)
     }

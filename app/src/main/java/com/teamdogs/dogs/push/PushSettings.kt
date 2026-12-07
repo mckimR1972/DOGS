@@ -26,7 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         }
         Text("이 기기의 요청·제안·일정 변경 알림",style=MaterialTheme.typography.bodySmall)
         Text(state.message,style=MaterialTheme.typography.bodySmall)
-        TextButton(onClick=onRetry) {Text("푸시 연결 다시 확인")}
+        // Registration retries by itself; the manual retry only shows while it is failing.
+        if(state.retry)TextButton(onClick=onRetry) {Text("푸시 연결 다시 확인")}
         if(timeAlerts!=null) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                 Text("돌봄 시간 알림",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)

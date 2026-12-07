@@ -186,13 +186,13 @@ fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
 
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, action: String? = null,
-                  onAction: (() -> Unit)? = null, actionEnabled: Boolean = true) {
+                  onAction: (() -> Unit)? = null, actionEnabled: Boolean = true, actionModifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (count != null) Text(" $count", style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
             color = DogsTheme.colors.textTertiary, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        if (action != null && onAction != null) TextLink(action, onAction, enabled = actionEnabled, trailing = DogsIcons.ChevronRight)
+        if (action != null && onAction != null) TextLink(action, onAction, actionModifier, enabled = actionEnabled, trailing = DogsIcons.ChevronRight)
     }
 }
 

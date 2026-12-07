@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.teamdogs.dogs.ui.components.*
+import com.teamdogs.dogs.ui.theme.DogsTheme
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.functions.FirebaseFunctions
@@ -102,44 +104,64 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
     }
 }
 
-@Composable internal fun GroupEntryScreen(onCreate: () -> Unit, onJoin: () -> Unit, onRefresh: () -> Unit, onExit: () -> Unit) {
-    Scaffold { padding -> Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Spacer(Modifier.height(40.dp))
-        Text("함께 돌보는 시작", style = MaterialTheme.typography.headlineMedium)
-        Text("우리 가족의 공간을 만들거나, 초대받은 그룹에 참여해 주세요.")
-        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("새 그룹 만들기") }
-        OutlinedButton(onClick = onJoin, modifier = Modifier.fillMaxWidth()) { Text("초대 코드로 참여하기") }
-        Text("한 사람은 하나의 그룹에 참여할 수 있어요.", style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = onRefresh) { Text("그룹 정보 다시 확인") }
-        TextButton(onClick = onExit) { Text("로그아웃") }
-    } }
+@Composable internal fun GroupEntryScreen(onCreate: () -> Unit, onJoin: () -> Unit, onExit: () -> Unit) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Spacer(Modifier.height(24.dp))
+            Text("dogs", style = MaterialTheme.typography.displaySmall)
+            RailMotif(Modifier.width(220.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("함께 돌보는 시작", style = MaterialTheme.typography.headlineMedium)
+            Text("우리 가족의 공간을 만들거나, 초대받은 그룹에 참여해 주세요.", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton("새 그룹 만들기", onCreate, Modifier.fillMaxWidth())
+            SecondaryButton("초대 코드로 참여하기", onJoin, Modifier.fillMaxWidth())
+            Text("한 사람은 하나의 그룹에 참여할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            TextLink("로그아웃", onExit)
+        }
+    }
 }
 @Composable internal fun JoinGroupScreen(defaultName: String, ui: GroupInviteState, onCodeChanged: () -> Unit,
     onPreview: (String) -> Unit, onJoin: (String) -> Unit, onRefresh: () -> Unit, onBack: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(defaultName.take(20)) }
     var code by rememberSaveable { mutableStateOf("") }
     BackHandler { if (!ui.busy) onBack() }
-    Scaffold { padding -> Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        TextButton(onClick = onBack, enabled = !ui.busy) { Text("뒤로") }
-        Text("가족 그룹에 참여하기", style = MaterialTheme.typography.headlineSmall)
-        Text("초대받은 그룹의 반려견, 돌봄 기록과 사진을 함께 볼 수 있어요.")
-        OutlinedTextField(name, { name = it.take(20) }, label = { Text("가족에게 표시할 이름") }, singleLine = true, enabled = !ui.busy, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(code, { code = normalizeInviteCode(it).take(8); onCodeChanged() }, label = { Text("초대 코드 8자리") },
-            singleLine = true, enabled = !ui.busy, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { onPreview(code) }, enabled = !ui.busy && Regex("[A-HJ-NP-Z2-9]{8}").matches(code), modifier = Modifier.fillMaxWidth()) { Text("코드 확인") }
-        if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        ui.preview?.takeIf { code == ui.checkedCode }?.let { preview ->
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("‘${preview.groupName}’ 그룹에 참여하시겠어요?", style = MaterialTheme.typography.titleMedium)
-                Text("참여하면 일반 멤버가 돼요. 반려견을 다시 등록할 필요는 없어요.")
-                Button(onClick = { onJoin(name) }, enabled = !ui.busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("참여하기") }
-            } }
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+        Box(Modifier.statusBarsPadding()) { BackTopBar("가족 그룹에 참여하기", onBack, enabled = !ui.busy) }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("초대받은 그룹의 반려견, 돌봄 기록과 사진을 함께 볼 수 있어요.", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DogsTextField("가족에게 표시할 이름", name, { name = it.take(20) }, enabled = !ui.busy)
+            DogsTextField("초대 코드 8자리", code, { code = normalizeInviteCode(it).take(8); onCodeChanged() }, enabled = !ui.busy,
+                helper = "그룹장에게 받은 코드를 입력해 주세요.")
+            // The label must stay readable while busy (the progress bar below shows the wait), so no loading spinner here.
+            PrimaryButton("코드 확인", { onPreview(code) }, Modifier.fillMaxWidth(),
+                enabled = !ui.busy && Regex("[A-HJ-NP-Z2-9]{8}").matches(code))
+            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
+                trackColor = DogsTheme.colors.divider)
+            ui.error?.let { message ->
+                Banner(icon = DogsIcons.Info) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    // Membership is watched live; this is only a way out when a failed join left it uncertain.
+                    TextLink("그룹 정보 다시 확인", onRefresh, Modifier.offset(x = (-8).dp), enabled = !ui.busy)
+                }
+            }
+            ui.preview?.takeIf { code == ui.checkedCode }?.let { preview ->
+                FeatureCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("‘${preview.groupName}’ 그룹에 참여하시겠어요?", style = MaterialTheme.typography.titleMedium)
+                        Text("참여하면 일반 멤버가 돼요. 반려견을 다시 등록할 필요는 없어요.", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        PrimaryButton("참여하기", { onJoin(name) }, Modifier.fillMaxWidth(), enabled = !ui.busy && name.isNotBlank())
+                    }
+                }
+            }
         }
-        TextButton(onClick = onRefresh, enabled = !ui.busy) { Text("그룹 정보 다시 확인") }
-    } }
+    }
 }
 @Composable internal fun GroupInviteDialog(ui: GroupInviteState, onAction: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -148,36 +170,46 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
     val invite = ui.invite?.takeIf { it.expiresAt > now }
     var confirmation by remember { mutableStateOf<String?>(null) }
     var copied by remember(ui.invite) { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, title = { Text("가족 초대") },
-        containerColor = MaterialTheme.colorScheme.surface,
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("코드를 받은 가족은 로그인 후 우리 그룹에 참여할 수 있어요.")
-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    AlertDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, containerColor = MaterialTheme.colorScheme.background,
+        title = { Text("가족 초대", style = MaterialTheme.typography.titleLarge) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("코드를 받은 가족은 로그인 후 우리 그룹에 참여할 수 있어요.", style = MaterialTheme.typography.bodyMedium)
+            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
+                trackColor = DogsTheme.colors.divider)
+            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (invite != null) {
-                Text(invite.code.chunked(4).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
-                Text("${Instant.ofEpochMilli(invite.expiresAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))}까지 사용 가능")
+                FeatureCard {
+                    Text(invite.code.chunked(4).joinToString(" "), style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${Instant.ofEpochMilli(invite.expiresAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"))}까지 쓸 수 있어요",
+                        style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !ui.busy, onClick = {
+                    SecondaryButton(if (copied) "복사했어요" else "코드 복사", {
                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DOGS 초대 코드", invite.code)); copied = true
-                    }) { Text(if (copied) "복사했어요" else "코드 복사") }
-                    Button(enabled = !ui.busy, onClick = {
+                    }, Modifier.weight(1f), enabled = !ui.busy)
+                    PrimaryButton("공유", {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "DOGS에서 함께 돌봐요! 초대 코드: ${invite.code}\n로그인 후 ‘초대 코드로 참여하기’에 입력해 주세요. 코드는 발급 후 24시간 동안 유효해요.")
                         }, "초대 코드 공유"))
-                    }) { Text("공유") }
+                    }, Modifier.weight(1f), enabled = !ui.busy)
                 }
-                TextButton(onClick = { confirmation = "rotate" }, enabled = !ui.busy) { Text("새 코드 발급") }
-                TextButton(onClick = { confirmation = "revoke" }, enabled = !ui.busy) { Text("초대 코드 취소") }
+                Column(Modifier.offset(x = (-8).dp)) { // lines the link text up with the card above
+                    TextLink("새 코드 발급", { confirmation = "rotate" }, enabled = !ui.busy)
+                    TextLink("초대 코드 취소", { confirmation = "revoke" }, enabled = !ui.busy, color = MaterialTheme.colorScheme.error)
+                }
             } else if (!ui.busy) {
-                Text("현재 사용할 수 있는 코드가 없어요.")
-                Button(onClick = { onAction("issue") }) { Text("초대 코드 발급") }
-                TextButton(onClick = { onAction("get") }) { Text("다시 확인") }
+                Text("현재 사용할 수 있는 코드가 없어요.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PrimaryButton("초대 코드 발급", { onAction("issue") }, Modifier.fillMaxWidth())
+                // After a failed request the code on the server is unknown; this reads it again.
+                if (ui.error != null) TextLink("다시 확인", { onAction("get") })
             }
         } }, confirmButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("닫기") } })
-    confirmation?.let { action -> AlertDialog(onDismissRequest = { confirmation = null },
-        title = { Text(if (action == "rotate") "새 코드를 발급할까요?" else "초대 코드를 취소할까요?") },
-        text = { Text("기존 코드는 사용할 수 없게 돼요. 이미 가입한 가족은 유지돼요.") },
+    confirmation?.let { action -> AlertDialog(onDismissRequest = { confirmation = null }, containerColor = MaterialTheme.colorScheme.background,
+        title = { Text(if (action == "rotate") "새 코드를 발급할까요?" else "초대 코드를 취소할까요?", style = MaterialTheme.typography.titleLarge) },
+        text = { Text("기존 코드는 사용할 수 없게 돼요. 이미 가입한 가족은 유지돼요.", style = MaterialTheme.typography.bodyMedium) },
         confirmButton = { TextButton(onClick = { confirmation = null; onAction(action) }) { Text("확인") } },
         dismissButton = { TextButton(onClick = { confirmation = null }) { Text("취소") } }) }
 }

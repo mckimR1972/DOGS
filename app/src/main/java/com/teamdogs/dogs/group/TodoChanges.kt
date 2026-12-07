@@ -107,7 +107,10 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->"검토 대기"
                 requests.forEach{request->
                     ListDivider()
                     Text(request.base.changeTodo().title,style=MaterialTheme.typography.titleSmall)
-                    Text("${snapshot.memberName(request.proposer_id)} · ${request.statusLabel()}",style=MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text("${snapshot.memberName(request.proposer_id)}님의 제안",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        Text(request.statusLabel(),style=MaterialTheme.typography.bodySmall,color=com.teamdogs.dogs.ui.theme.DogsTheme.colors.textTertiary)
+                    }
                     TextLink("내용 보기",{onSelect(request)},Modifier.testTag("change-${request.id}"),enabled=!ui.busy)
                 }
             }
@@ -120,11 +123,12 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->"검토 대기"
     fun description(fields:Map<String,Any?>):String {
         val todo=fields.changeTodo()
         val dog=if(todo.dog_id==null)"그룹 공통" else snapshot.dogs.find{it.id==todo.dog_id}?.name ?: "이전 반려견"
-        return "${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()} · $dog" + if(todo.note.isBlank())"" else "\n${todo.note}"
+        return "${todo.title}\n${todo.scheduleText()}, $dog" + if(todo.note.isBlank())"" else "\n${todo.note}"
     }
     AlertDialog(onDismissRequest={if(!ui.busy)onDismiss()},containerColor=MaterialTheme.colorScheme.background,
-        title={Text("변경 제안 · ${request.statusLabel()}")},text={
+        title={Text("변경 제안")},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Text(request.statusLabel(),Modifier.testTag("change-status"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                 Text("제안자: ${snapshot.memberName(request.proposer_id)}",style=MaterialTheme.typography.bodySmall)
                 Text("변경 전",style=MaterialTheme.typography.titleSmall);Text(description(request.base))
                 ListDivider();Text("제안 내용",style=MaterialTheme.typography.titleSmall);Text(description(request.payload))

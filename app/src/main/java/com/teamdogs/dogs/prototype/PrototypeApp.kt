@@ -103,6 +103,9 @@ fun PrototypeApp(
     var tab by rememberSaveable(accountKey) { mutableIntStateOf(0) }
     var showSettings by rememberSaveable(accountKey) { mutableStateOf(false) }
     var selectedPet by rememberSaveable(accountKey) { mutableStateOf("") }
+    // A dog removed from the group (by anyone, in real time) must stop filtering the lists, so the saved id only
+    // counts while that dog still exists.
+    val activePet = selectedPet.takeIf { id -> state.pets.any { it.id == id } }.orEmpty()
     var addTask by remember { mutableStateOf(false) }
     var detailPhoto by remember { mutableStateOf<PetPhoto?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -112,7 +115,7 @@ fun PrototypeApp(
         if (uri != null) scope.launch {
             importing = true
             try {
-                val pet = selectedPet.ifBlank { state.pets.firstOrNull()?.id ?: error("반려견을 먼저 등록해 주세요.") }
+                val pet = activePet.ifBlank { state.pets.firstOrNull()?.id ?: error("반려견을 먼저 등록해 주세요.") }
                 controller.addPhoto(importLocalPhoto(context, uri, accountKey), pet)
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { info = "사진을 가져오지 못했어요. 다른 사진으로 다시 시도해 주세요." }
@@ -134,9 +137,9 @@ fun PrototypeApp(
         return
     }
     BackHandler(tab != 0) { tab = 0 }
-    val tasks = state.tasks.filter { selectedPet.isEmpty() || it.petId == selectedPet }
+    val tasks = state.tasks.filter { activePet.isEmpty() || it.petId == activePet }
         .sortedWith(compareBy<CareTask> { it.time.isBlank() }.thenBy { it.time })
-    val photos = state.photos.filter { selectedPet.isEmpty() || it.petId == selectedPet }
+    val photos = state.photos.filter { activePet.isEmpty() || it.petId == activePet }
     val petName = { id: String -> state.pets.firstOrNull { it.id == id }?.name }
     val isLate = { task: CareTask -> !task.done && (parseMinutes(task.time)?.let { it < nowMinutes } ?: false) }
     val subtitle = when {
@@ -184,14 +187,15 @@ fun PrototypeApp(
                 BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
                 Box(Modifier.testTag("open-settings")) { BadgeIconButton(DogsIcons.Settings, "설정", { showSettings = true }) }
             }
-            if (showPetFilters) PetFilters(state.pets, selectedPet) { selectedPet = it }
+            if (showPetFilters) PetFilters(state.pets, activePet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val wide = maxWidth >= TwoColumnWidth
                 when (tab) {
                     0 -> HomeTab(wide, state, tasks, photos, demo, nowMinutes, zone, isLate, petName, toggleTask, cloudGroup != null,
-                        selectedPet, careHistoryContent, recentPhotosContent, controller,
-                        receivedRequestsContent = receivedRequestsContent, onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it })
-                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, selectedPet, careHistoryContent,
+                        activePet, careHistoryContent, recentPhotosContent, controller,
+                        receivedRequestsContent = receivedRequestsContent, onOpenTodo = { tab = 1 }, onOpenPhotos = { tab = 2 }, onPhoto = { detailPhoto = it },
+                        canCreateTodo = isLeader, groupHasTodos = cloudGroup?.todos?.isNotEmpty() ?: state.tasks.isNotEmpty())
+                    1 -> TodoTab(wide, tasks, isLeader, cloudGroup != null, isLate, petName, toggleTask, activePet, careHistoryContent,
                         onEditTodo = onEditTodo?.takeIf { isLeader && !cloudBusy },
                         onManageTodos = onManageTodos?.takeIf { isLeader }, busy = cloudBusy,
                         onProposeTodo = onProposeTodo?.takeIf { !isLeader }, onReviewChanges = onReviewChanges,
@@ -206,12 +210,11 @@ fun PrototypeApp(
                         Spacer(Modifier.height(72.dp))
                     }
                     3 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
-                        onOpenCareRequests?.let { SectionHeader("가족 돌봄");TextLink("돌봄 요청",it,Modifier.testTag("open-care-requests"),trailing=DogsIcons.ChevronRight) }
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
                             onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
                             onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent, onAddDog = onAddDog,
-                            onEditProfile = onEditProfile, memberPhoto = memberPhoto)
+                            onEditProfile = onEditProfile, memberPhoto = memberPhoto, onOpenCareRequests = onOpenCareRequests)
                     }
                 }
             }
@@ -241,28 +244,30 @@ private fun HomeTab(
     recentPhotosContent: (@Composable (String, () -> Unit) -> Unit)?, controller: CareController,
     receivedRequestsContent: (@Composable () -> Unit)?,
     onOpenTodo: () -> Unit, onOpenPhotos: () -> Unit, onPhoto: (PetPhoto) -> Unit,
+    canCreateTodo: Boolean, groupHasTodos: Boolean,
 ) {
+    // `tasks` is already narrowed to the selected dog; the wording below names that dog (see HomeCopy.kt).
+    val filterName = if (selectedPet.isBlank()) null else petName(selectedPet) ?: "선택한 반려견"
+    val next = tasks.firstOrNull { !it.done }
     val summary: @Composable ColumnScope.() -> Unit = {
         Text(LocalDate.now(zone).format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)),
             style = MaterialTheme.typography.labelMedium, color = DogsTheme.colors.textTertiary)
-        Text("오늘 돌봄 ${tasks.size}개 중\n${tasks.count { it.done }}개를 마쳤어요",
+        Text(homeHeadline(tasks.size, tasks.count { it.done }, filterName),
             style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("care-progress"))
         DayRail(tasks.mapNotNull { t -> parseMinutes(t.time)?.let { RailPoint(it, when {
             t.done -> RailState.DONE; isLate(t) -> RailState.LATE; else -> RailState.UPCOMING }) } }, nowMinutes)
-        val next = tasks.firstOrNull { !it.done }
         if (next != null) NextTaskCard(next, petName(next.petId), isLate(next), nowMinutes, cloud) { toggleTask(next.id) }
-        else FeatureCard {
-            Text(if (tasks.isEmpty()) "첫 돌봄을 추가해 볼까요?" else "오늘의 돌봄을 모두 마쳤어요",
-                style = MaterialTheme.typography.titleLarge)
+        else FeatureCard(Modifier.testTag("home-idle")) {
+            val (title, body) = homeIdleCard(tasks.size, filterName, groupHasTodos, canCreateTodo)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
-            Text(if (tasks.isEmpty()) "할 일 탭에서 매일 하는 돌봄을 만들 수 있어요." else "가족 모두 수고했어요. 내일 일정은 아침에 다시 채워져요.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         receivedRequestsContent?.invoke()
         if (demo && state.requestAnswer.isBlank()) {
             SectionHeader("받은 요청")
             Banner(icon = DogsIcons.Hand) {
-                Text("지훈 · 샘플", style = MaterialTheme.typography.labelLarge)
+                Text("지훈님의 부탁 (샘플)", style = MaterialTheme.typography.labelLarge)
                 Text("오늘 야근이라 늦어요. 저녁 산책 부탁해요!", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     InverseButton("제가 할게요", { controller.answer("샘플 요청을 수락했어요.") })
@@ -275,9 +280,11 @@ private fun HomeTab(
         }
     }
     val details: @Composable ColumnScope.() -> Unit = {
-        val remaining = tasks.filter { !it.done }
+        // The first unfinished task is already the "지금 할 일" card, so this list starts with the one after it.
+        val remaining = tasks.filter { !it.done && it.id != next?.id }
         SectionHeader("남은 일", count = remaining.size, action = "전체 일정", onAction = onOpenTodo)
-        if (remaining.isEmpty()) Text("남은 일이 없어요.", style = MaterialTheme.typography.bodyMedium, color = DogsTheme.colors.textTertiary)
+        if (remaining.isEmpty()) Text(homeNothingLeft(next != null, filterName), Modifier.testTag("home-nothing-left"),
+            style = MaterialTheme.typography.bodyMedium, color = DogsTheme.colors.textTertiary)
         remaining.take(3).forEachIndexed { i, task ->
             if (i > 0) ListDivider()
             TaskRowItem(task.time, task.title, petName(task.petId) ?: task.note, false, isLate(task), { toggleTask(task.id) })
@@ -406,7 +413,7 @@ private fun TodoTab(
                 }
             }
         }
-        Text(if (cloud) "완료 기록은 날짜별로 그룹에 저장돼요. 다른 가족의 변경은 자동으로 반영돼요." else "임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
+        if (!cloud) Text("임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
             style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         Spacer(Modifier.height(80.dp))
     }
@@ -432,6 +439,7 @@ private fun ColumnScope.GroupTab(
     onAddDog: (() -> Unit)? = null,
     onEditProfile: (() -> Unit)? = null,
     memberPhoto: (String) -> String? = { null },
+    onOpenCareRequests: (() -> Unit)? = null,
 ) {
     val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
         else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
@@ -461,17 +469,26 @@ private fun ColumnScope.GroupTab(
     }
     onAddDog?.let { add -> SecondaryButton("반려견 추가", add, Modifier.fillMaxWidth().testTag("add-dog"), enabled = !busy, icon = DogsIcons.Plus) }
     if (cloudGroup == null) TextLink("초기 설정 다시 보기", controller::startSetup)
-    SectionHeader("함께 돌봐요", count = members.size)
+    // Care requests are sent between the people listed here, so the entry sits on this section's header.
+    SectionHeader("함께 돌봐요", count = members.size, action = onOpenCareRequests?.let { "돌봄 요청" }, onAction = onOpenCareRequests,
+        actionModifier = Modifier.testTag("open-care-requests"))
     Column {
         members.forEachIndexed { index, name ->
             if (index > 0) ListDivider()
-            val leader = (cloudGroup == null && index == 0) || cloudGroup?.members?.getOrNull(index)?.role == "leader"
+            val member = cloudGroup?.members?.getOrNull(index)
+            val leader = (cloudGroup == null && index == 0) || member?.role == "leader"
+            val me = if (cloudGroup == null) index == 0 else member?.user_id == cloudGroup.user.id
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                val photo = cloudGroup?.members?.getOrNull(index)?.user_id?.let(memberPhoto)
+                val photo = member?.user_id?.let(memberPhoto)
                 if (photo != null) LocalPhoto(photo, "$name 프로필 사진", Modifier.size(40.dp).clip(CircleShape))
                 else PersonAvatar(name, 40.dp)
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (me) Text("나", Modifier.testTag("member-me"), style = MaterialTheme.typography.labelMedium,
+                        color = DogsTheme.colors.textTertiary)
+                }
                 if (leader) Box(Modifier.clip(CircleShape).background(DogsTheme.colors.doneContainer).padding(horizontal = 10.dp, vertical = 4.dp)) {
                     Text("그룹장", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.onDoneContainer)
                 }
@@ -486,10 +503,6 @@ private fun ColumnScope.GroupTab(
     onManageGroup?.let { manage ->
         SecondaryButton("그룹 관리", manage, Modifier.fillMaxWidth(), enabled = !busy)
     }
-    if (cloudGroup != null) Text(if (isLeader) "나는 이 그룹의 그룹장이에요." else "나는 이 그룹의 멤버예요.",
-        style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    Text("내 프로필·알림·로그아웃은 오른쪽 위 톱니바퀴(설정)에서 바꿀 수 있어요.",
-        style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     Spacer(Modifier.height(24.dp))
 }
 
@@ -633,7 +646,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             DogsTextField("보호자 이름", nickname, { nickname = it.take(20) }, fieldModifier = Modifier.testTag("setup-nickname"),
                                 helper = "그룹 멤버에게 이렇게 보여요")
-                            DogsTextField("그룹 이름", group, { group = it.take(30) }, helper = "멤버 모두에게 보이는 이름이에요. 나중에 바꿀 수 있어요.")
+                            DogsTextField("그룹 이름", group, { group = it.take(30) }, helper = "멤버 모두에게 보이는 이름이에요.")
                             Text(if (groupSetup) "나를 그룹장으로 그룹과 반려견 정보를 저장해요. 만든 뒤 가족을 초대할 수 있어요." else if (cloudSetup) "초기 설정은 내 계정에 저장돼요. 가족 초대는 추후 연결됩니다." else "현재는 기기 안에서만 저장되는 임시 설정입니다. 가족 초대는 추후 연결됩니다.",
                                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                         }
@@ -678,7 +691,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                             Text(if (notificationsEnabled) "알림이 허용되어 있어요." else "알림 받기는 선택 사항이에요.",
                                 style = MaterialTheme.typography.labelLarge)
                             SecondaryButton("알림 켜기", onRequestNotifications, Modifier.fillMaxWidth(), icon = DogsIcons.Bell)
-                            Text("현재 버전에서는 그룹 탭에서 테스트 알림을 보낼 수 있어요.", style = MaterialTheme.typography.bodySmall,
+                            Text("알림은 나중에 오른쪽 위 톱니바퀴(설정)에서 바꿀 수 있어요.", style = MaterialTheme.typography.bodySmall,
                                 color = DogsTheme.colors.textTertiary)
                         }
                     }
