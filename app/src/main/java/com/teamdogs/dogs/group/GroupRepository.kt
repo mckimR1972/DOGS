@@ -23,7 +23,11 @@ data class GroupUpdate(val snapshot: GroupSnapshot?, val fromCache: Boolean = fa
 interface GroupLiveRepository {
     fun observe(): Flow<GroupUpdate>
     suspend fun saveSetup(state: CareState): GroupSnapshot
+    suspend fun addDog(dog: Dog)
     suspend fun saveDog(dog: Dog)
+    suspend fun updateMyName(groupId: String, name: String)
+    /** Leader only. The server deletes the dog's ToDos too and moves its photos to "공통". */
+    suspend fun deleteDog(groupId: String, dogId: String)
     suspend fun setCompleted(groupId: String, todoId: String, day: String, completed: Boolean)
 }
 interface CareHistoryRepository {
@@ -107,11 +111,31 @@ class FirestoreGroupRepository(private val account: SignedInUser,
         userRef.collection("notifications").document(id).update("is_read", true).awaitGroup()
     }
 
-    override suspend fun saveDog(dog: Dog) {
+    private fun validDog(dog: Dog) {
         require(dog.name.isNotBlank() && dog.name.length <= 20)
         require(dog.weight == null || (dog.weight > 0 && dog.weight <= 200))
         dog.birth?.let { java.time.LocalDate.parse(it) }
-        groupRef(dog.group_id).collection("dogs").document(dog.id).set(dog).awaitGroup()
+    }
+    // The photo field belongs to the server (setProfilePhoto), so a new dog starts without one
+    // and edits never send it back.
+    override suspend fun addDog(dog: Dog) {
+        validDog(dog)
+        groupRef(dog.group_id).collection("dogs").document(dog.id).set(dog.copy(photo = "")).awaitGroup()
+    }
+    override suspend fun saveDog(dog: Dog) {
+        validDog(dog)
+        groupRef(dog.group_id).collection("dogs").document(dog.id).update(mapOf("name" to dog.name,
+            "breed" to dog.breed, "birth" to dog.birth, "weight" to dog.weight)).awaitGroup()
+    }
+    override suspend fun updateMyName(groupId: String, name: String) {
+        require(name.isNotBlank() && name.trim().length <= 20)
+        try { functions.getHttpsCallable("updateMyName").call(mapOf("groupId" to groupId, "name" to name.trim())).awaitGroup() }
+        catch (e: com.google.firebase.functions.FirebaseFunctionsException) { throw UserFacingException(profileError(e.code), e) }
+    }
+
+    override suspend fun deleteDog(groupId: String, dogId: String) {
+        try { functions.getHttpsCallable("deleteDog").call(mapOf("groupId" to groupId, "dogId" to dogId)).awaitGroup() }
+        catch (e: com.google.firebase.functions.FirebaseFunctionsException) { throw UserFacingException(dogDeleteError(e.code), e) }
     }
 
     override suspend fun saveTodo(todo: Todo) {
@@ -184,6 +208,23 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             if (exists != completed) throw error
         }
     }
+}
+
+/** An error whose message is already written for the user. */
+class UserFacingException(message: String, cause: Throwable? = null) : Exception(message, cause)
+fun profileError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> "현재 그룹 구성원만 바꿀 수 있어요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND -> "삭제된 반려견이에요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "사진이나 이름을 다시 확인해 주세요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+    else -> "프로필을 저장하지 못했어요. 다시 시도해 주세요."
+}
+fun dogDeleteError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> "그룹장만 반려견을 삭제할 수 있어요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "마지막 반려견은 삭제할 수 없어요. 다른 반려견을 먼저 추가해 주세요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "시도가 너무 많아요. 잠시 후 다시 시도해 주세요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+    else -> "반려견을 삭제하지 못했어요. 새로고침 후 다시 시도해 주세요."
 }
 
 internal suspend fun <T> Task<T>.awaitGroup(): T = suspendCancellableCoroutine { continuation ->

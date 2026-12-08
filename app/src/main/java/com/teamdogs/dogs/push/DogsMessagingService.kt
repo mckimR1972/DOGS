@@ -29,6 +29,7 @@ internal object PushNotifications {
         val now=System.currentTimeMillis()
         if(!p.canDisplay(uid,prefs.getString("uid",null),prefs.getString("group",null),prefs.getString("binding",null),
             prefs.getBoolean("enabled_${p.uid}",true),now))return
+        if(p.kind=="todo_due" && !prefs.getBoolean("due_enabled_${p.uid}",true))return
         val manager=NotificationManagerCompat.from(context)
         if(!manager.areNotificationsEnabled())return
         val seenKey="seen_${p.uid}_${p.notificationId}"
@@ -42,11 +43,16 @@ internal object PushNotifications {
                 .putExtra("push_uid",p.uid).putExtra("push_notification",p.notificationId)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pending=PendingIntent.getActivity(context,0,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notification=NotificationCompat.Builder(context,PushManager.CHANNEL)
-                .setSmallIcon(R.drawable.ic_dogs_notification).setContentTitle("DOGS · 가족 소식")
-                .setContentText("새 돌봄 소식이 있어요. 앱에서 확인해 주세요.")
+            val shown=p.display()
+            val builder=NotificationCompat.Builder(context,PushManager.CHANNEL)
+                .setSmallIcon(R.drawable.ic_dogs_notification).setContentTitle(shown.title)
+                .setContentText(shown.text)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(pending)
-                .setAutoCancel(true).setOnlyAlertOnce(true).build()
+                .setAutoCancel(true).setOnlyAlertOnce(true)
+            // Lock screens that hide sensitive content show only this title, never the ToDo text.
+            shown.publicTitle?.let{builder.setPublicVersion(NotificationCompat.Builder(context,PushManager.CHANNEL)
+                .setSmallIcon(R.drawable.ic_dogs_notification).setContentTitle(it).build())}
+            val notification=builder.build()
             try {
                 manager.notify("${p.uid}:${p.notificationId}",0,notification)
                 val edit=prefs.edit().putLong(seenKey,p.expiresAt)

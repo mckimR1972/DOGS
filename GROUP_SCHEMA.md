@@ -53,7 +53,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 | 사용자 프로필 | 본인 단건 읽기. 최초 프로필 생성은 active_group_id=null만 허용, 갱신은 name/profile_img만. 소속 변경은 서버 전용 |
 | 그룹 | 멤버 읽기. 최초 생성은 createCareGroup 서버 트랜잭션으로 user/group/member와 함께 원자적 생성. 이름 변경은 그룹장 |
 | 멤버 | 같은 그룹 읽기. 모든 클라이언트 생성/역할 수정/삭제 차단. 서버가 생성/가입 처리 |
-| 반려견 | 같은 그룹 읽기·생성·수정. 삭제 정책/참조 정리 미정으로 삭제 차단 |
+| 반려견 | 같은 그룹 읽기·생성·수정. 클라이언트 직접 삭제는 차단하고, 그룹장만 `deleteDog` 서버 함수로 삭제한다. 함수는 한 트랜잭션에서 반려견 문서와 그 반려견의 todos를 삭제하고 photos의 dog_id를 null(공통)로 바꾼다. todoLogs·careRecords는 그대로 둔다. 마지막 1마리는 삭제할 수 없다. photo 필드는 서버만 쓴다(생성 시 빈 값, 수정 시 기존 값 유지) |
 | ToDo | 같은 그룹 읽기. 그룹장만 생성·수정·삭제. 다른 그룹 반려견 참조 차단 |
 | 완료 기록 | 멤버가 자신을 완료자로 생성, 실제 체크한 서버 시각 사용. 제목·반려견 스냅샷 검증. 덮어쓰기 금지. 완료자/그룹장 취소 |
 | 직접 돌봄 기록 | 멤버가 자신을 수행자로 생성. 실제 수행 시각은 현재 또는 과거, 작성 시각은 서버 시각. 작성자/그룹장 삭제, 덮어쓰기 금지 |
@@ -83,7 +83,7 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 - Google·이메일 로그인은 Firebase Authentication을 사용한다. 이메일 가입자는 인증을 완료한 뒤 그룹 초기 설정을 진행한다. 실제 로그인 경로는 GroupApp → GroupViewModel(StateFlow) → GroupRepository다.
 - 초기 설정은 실제 1인 그룹과 반려견/초기 ToDo를 생성한다.
 - 홈/할 일 탭의 추가·완료는 서버 저장이다. 그룹 공통 ToDo 추가도 가능하다. 그룹장용 수정·삭제 및 매일/요일별 반복 편집 UI를 제공한다.
-- 그룹 탭의 반려견 이름·견종·생일·체중 수정은 서버 저장이다. 사용자 프로필 수정 API는 있지만 전용 편집 화면은 후속 작업이다.
+- 그룹 탭의 반려견 추가와 이름·견종·생일·체중 수정은 서버 저장이다. 삭제는 그룹장에게만 보이며 연결된 일정 개수를 확인받은 뒤 서버 함수로 처리한다. 사용자 프로필 수정 API는 있지만 전용 편집 화면은 후속 작업이다.
 - 변경 제안 입력·제안함·승인/거절 UI와 Functions를 연결했다. 돌봄 요청 전송/수락/거절, 홈 받은 요청과 공통 알림함 UI도 연결했다. FCM은 배포·실제 수신·클릭 검증 완료 상태다.
 - 그룹 데이터와 제안 상태는 서버 변경을 실시간 snapshot listener로 반영하며 페이지 분할은 후속 작업이다. 연결 확인 중에는 캐시 안내를 표시하고 완료 요청을 제한한다.
 - 샘플 체험은 기기 전용 흐름이다.
@@ -131,4 +131,12 @@ Kotlin 모델은 `app/src/main/java/com/teamdogs/dogs/group/Models.kt`다. 필�
 
 ## FCM 서버 전용 문서
 
-`pushDevices`, `pushTokenIndex`, `pushDeliveries`는 서버 전용이다. 알림 원본은 기존 `users/{uid}/notifications/{nid}`를 유지한다. 사용자 문서의 허용 필드를 늘리지 않는다. 필드·소유권·10분 제한·기기별 설정 계약은 [FCM_PUSH.md](FCM_PUSH.md)에 정의한다.
+`pushDevices`, `pushTokenIndex`, `pushDeliveries`는 서버 전용이다. ToDo 시간 알림 커서 `system/todoReminderCursor`도 서버 전용이며, 시간 알림은 기존 notifications에 `type=todo_due`, `ref_id`=ToDo, `occurrence_day`로 저장한다([TODO_REMINDER.md](TODO_REMINDER.md)). 알림 원본은 기존 `users/{uid}/notifications/{nid}`를 유지한다. 사용자 문서의 허용 필드를 늘리지 않는다. 필드·소유권·10분 제한·기기별 설정 계약은 [FCM_PUSH.md](FCM_PUSH.md)에 정의한다.
+
+## 프로필 사진·이름
+
+- 반려견 `dogs.photo`, 멤버 `members.photo`(본인 `users.profile_img`에도 같은 값)는 Storage 경로 `groups/{gid}/profiles/{uploadId}.jpg`다. 빈 문자열이면 사진 없음.
+- 앱은 `groups/{gid}/profileUploads/{uid}/{uploadId}.jpg`(본인만 생성, 5MB 이하 JPEG, 읽기 불가)에 올리고 `setProfilePhoto({groupId, target:'dog'|'me', dogId?, uploadId|null})`를 호출한다. 서버가 512px 정사각 JPEG로 다시 만들어 게시하고, 이전 파일과 임시 파일을 지운다. `uploadId`가 null이면 사진 삭제.
+- 게시된 프로필 사진은 그룹 멤버만 인증된 SDK로 읽는다(공개 다운로드 토큰 없음).
+- 업로드가 중간에 끊겨 남은 임시 파일(`profileUploads`)은 매일 도는 `cleanAbandonedPhotos`가 만든 지 하루 지난 것만 지운다(`functions/profile-cleanup.js`).
+- `updateMyName({groupId, name})`은 `users.name`과 `members.display_name`을 함께 바꾼다.

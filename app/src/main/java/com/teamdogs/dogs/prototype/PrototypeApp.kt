@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
+import com.teamdogs.dogs.tips.tipOfTheDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -56,6 +57,9 @@ fun PrototypeApp(
     onSetTaskCompleted: ((String, Boolean) -> Unit)? = null,
     onCreateTask: ((String, String, String) -> Boolean)? = null, onRefresh: (() -> Unit)? = null,
     onEditDog: ((String) -> Unit)? = null, cloudBusy: Boolean = false,
+    onAddDog: (() -> Unit)? = null,
+    onEditProfile: (() -> Unit)? = null,
+    memberPhoto: (String) -> String? = { null },
     onInvite: (() -> Unit)? = null,
     onManageGroup: (() -> Unit)? = null,
     onAddTodo: (() -> Unit)? = null,
@@ -97,6 +101,7 @@ fun PrototypeApp(
         return
     }
     var tab by rememberSaveable(accountKey) { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable(accountKey) { mutableStateOf(false) }
     var selectedPet by rememberSaveable(accountKey) { mutableStateOf("") }
     var addTask by remember { mutableStateOf(false) }
     var detailPhoto by remember { mutableStateOf<PetPhoto?>(null) }
@@ -123,6 +128,11 @@ fun PrototypeApp(
     var nowMinutes by remember(zone) { mutableIntStateOf(minutesNow()) }
     LaunchedEffect(zone) { while (true) { nowMinutes = minutesNow(); delay(60_000) } }
 
+    if (showSettings) {
+        SettingsScreen(demo, cloudGroup?.user?.name ?: state.nickname, notificationsEnabled, onRequestNotifications,
+            onTestNotification, onEditProfile, pushSettingsContent, onExit, onBack = { showSettings = false })
+        return
+    }
     BackHandler(tab != 0) { tab = 0 }
     val tasks = state.tasks.filter { selectedPet.isEmpty() || it.petId == selectedPet }
         .sortedWith(compareBy<CareTask> { it.time.isBlank() }.thenBy { it.time })
@@ -172,6 +182,7 @@ fun PrototypeApp(
                 subtitle = if (tab == 0) subtitle else null) {
                 onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, "새로고침", it, enabled = !cloudBusy) }
                 BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
+                Box(Modifier.testTag("open-settings")) { BadgeIconButton(DogsIcons.Settings, "설정", { showSettings = true }) }
             }
             if (showPetFilters) PetFilters(state.pets, selectedPet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -199,7 +210,8 @@ fun PrototypeApp(
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
                             onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
-                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent)
+                            onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent, onAddDog = onAddDog,
+                            onEditProfile = onEditProfile, memberPhoto = memberPhoto)
                     }
                 }
             }
@@ -289,12 +301,20 @@ private fun HomeTab(
         if (recentPhotosContent != null) recentPhotosContent(selectedPet, onOpenPhotos)
         else PhotoGrid(photos.take(3), state.pets, demo, onClick = onPhoto)
         ListDivider(Modifier.padding(top = 12.dp))
+        val today = LocalDate.now(zone)
+        var tipOffset by remember(today) { mutableIntStateOf(0) }
+        val tip = tipOfTheDay(today, tipOffset)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(DogsIcons.Bulb, null, tint = DogsTheme.colors.done)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("오늘의 돌봄 팁", style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
-                Text("완료한 돌봄은 바로 체크해 주세요. 가족이 같은 일을 두 번 하지 않도록 도와줘요.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("오늘의 건강 팁", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
+                    TextLink("다른 팁", { tipOffset++ }, Modifier.testTag("next-tip"))
+                }
+                Text(tip.text, Modifier.testTag("health-tip"), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The "consult a vet" notice lives in Settings → 앱 정보 to keep this card short.
+                Text("출처 · ${tip.source}", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -409,6 +429,9 @@ private fun ColumnScope.GroupTab(
     controller: CareController, onExit: () -> Unit, onInvite: () -> Unit,
     onManageGroup: (() -> Unit)?, busy: Boolean,
     pushSettingsContent: (@Composable () -> Unit)? = null,
+    onAddDog: (() -> Unit)? = null,
+    onEditProfile: (() -> Unit)? = null,
+    memberPhoto: (String) -> String? = { null },
 ) {
     val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
         else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
@@ -436,6 +459,7 @@ private fun ColumnScope.GroupTab(
             }
         }
     }
+    onAddDog?.let { add -> SecondaryButton("반려견 추가", add, Modifier.fillMaxWidth().testTag("add-dog"), enabled = !busy, icon = DogsIcons.Plus) }
     if (cloudGroup == null) TextLink("초기 설정 다시 보기", controller::startSetup)
     SectionHeader("함께 돌봐요", count = members.size)
     Column {
@@ -444,7 +468,9 @@ private fun ColumnScope.GroupTab(
             val leader = (cloudGroup == null && index == 0) || cloudGroup?.members?.getOrNull(index)?.role == "leader"
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PersonAvatar(name, 40.dp)
+                val photo = cloudGroup?.members?.getOrNull(index)?.user_id?.let(memberPhoto)
+                if (photo != null) LocalPhoto(photo, "$name 프로필 사진", Modifier.size(40.dp).clip(CircleShape))
+                else PersonAvatar(name, 40.dp)
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (leader) Box(Modifier.clip(CircleShape).background(DogsTheme.colors.doneContainer).padding(horizontal = 10.dp, vertical = 4.dp)) {
                     Text("그룹장", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.onDoneContainer)
@@ -462,23 +488,8 @@ private fun ColumnScope.GroupTab(
     }
     if (cloudGroup != null) Text(if (isLeader) "나는 이 그룹의 그룹장이에요." else "나는 이 그룹의 멤버예요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    SectionHeader("돌봄 알림")
-    Text(if (notificationsEnabled) "알림이 허용되어 있어요." else "알림을 허용하면 돌봄 소식을 받을 수 있어요.",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
-        TextLink("테스트 알림 보내기", onTestNotification)
-    }
-    pushSettingsContent?.invoke()
-    Text("가족 소식은 상단 알림함에서도 확인할 수 있어요.",
+    Text("내 프로필·알림·로그아웃은 오른쪽 위 톱니바퀴(설정)에서 바꿀 수 있어요.",
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    ListDivider(Modifier.padding(top = 8.dp))
-    TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        contentPadding = PaddingValues(horizontal = 0.dp)) {
-        Icon(DogsIcons.Logout, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
-        Text(if (demo) "샘플 체험 종료" else "로그아웃", style = MaterialTheme.typography.labelLarge)
-    }
     Spacer(Modifier.height(24.dp))
 }
 

@@ -2,7 +2,7 @@ const {getFirestore,FieldValue,Timestamp}=require('firebase-admin/firestore');
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
 const {onDocumentWritten,onDocumentCreated,onDocumentDeleted}=require('firebase-functions/v2/firestore');
 const {authenticated}=require('./policy');
-const {notify,deliver}=require('./inbox');
+const {notify,deliver,notificationRef}=require('./inbox');
 const {withinEventWindow}=require('./event-retry');
 const {isDeepStrictEqual}=require('node:util');
 const db=getFirestore(),stamp=()=>FieldValue.serverTimestamp();
@@ -11,7 +11,7 @@ const id=v=>typeof v==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const fail=(c,m)=>{throw new HttpsError(c,m)};
 const dateOK=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 function today(zone){return new Intl.DateTimeFormat('en-CA',{timeZone:zone||'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
-function due(todo,day){return todo.repeat_rule?.frequency==='daily' || todo.repeat_rule?.weekdays?.includes(new Date(day+'T12:00:00Z').getUTCDay()||7)}
+const {dueOn:due}=require('./schedule');
 function input(r){const uid=authenticated(r.auth),d=r.data||{};
  if(!id(d.groupId)||!id(d.requestId))fail('invalid-argument','요청 정보를 확인해 주세요.');
  return {uid,d,g:db.doc(`groups/${d.groupId}`),ref:db.doc(`groups/${d.groupId}/requests/${d.requestId}`)};}
@@ -101,7 +101,17 @@ exports.onCareTodoWritten=onDocumentWritten({...options,document:'groups/{gid}/t
 }));
 exports.onCareLogCreated=onDocumentCreated({...options,document:'groups/{gid}/todoLogs/{lid}',retry:true},withinEventWindow(async event=>{
  const p=event.data.data();await reconcile(event.params.gid,db.collection(`groups/${event.params.gid}/requests`).where('todo_id','==',p.todo_id));
+ await readDueAlerts(event.params.gid,p.todo_id,p.occurrence_day);
 }));
+// Once an occurrence is done its "돌봄 할 시간이에요" alert is stale: mark it read for every member.
+async function readDueAlerts(gid,tid,day){
+ if(!tid || !/^\d{4}-\d{2}-\d{2}$/.test(day||''))return;
+ const members=await db.collection(`groups/${gid}/members`).get();
+ await Promise.all(members.docs.map(m=>db.runTransaction(async tx=>{
+  const ref=notificationRef(m.id,`due:${tid}:${day}`),n=await tx.get(ref);
+  if(n.exists && n.get('is_read')===false)tx.update(ref,{is_read:true});
+ })));
+}
 exports.onCareMemberLeft=onDocumentDeleted({...options,document:'groups/{gid}/members/{uid}',retry:true},withinEventWindow(async event=>{
  const {gid,uid}=event.params,requests=db.collection(`groups/${gid}/requests`);
  await reconcile(gid,requests.where('from_user_id','==',uid));await reconcile(gid,requests.where('to_user_id','==',uid));

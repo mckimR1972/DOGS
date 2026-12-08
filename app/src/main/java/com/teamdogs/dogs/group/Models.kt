@@ -10,7 +10,8 @@ data class User(val id: String = "", val email: String = "", val name: String = 
     val active_group_id: String? = null, val schema_version: Long = 2)
 data class Group(val id: String = "", val name: String = "", val leader_id: String = "", val invite_code: String? = null,
     val timezone: String = "Asia/Seoul", val created_at: Timestamp? = null)
-data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null, val display_name: String = "")
+data class GroupMember(val group_id: String = "", val user_id: String = "", val role: String = "member", val joined_at: Timestamp? = null, val display_name: String = "",
+    val photo: String = "")
 data class Dog(val id: String = "", val group_id: String = "", val name: String = "", val breed: String = "",
     val birth: String? = null, val weight: Double? = null, val photo: String = "")
 data class RepeatRule(val frequency: String = "daily", val weekdays: List<Int> = emptyList())
@@ -55,3 +56,15 @@ data class FormerGroupMember(val user_id: String = "", val display_name: String 
 fun GroupSnapshot.memberName(uid: String): String = if (uid == user.id) user.name else
     members.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?:
     formerMembers.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?: "가족 구성원"
+
+/** Text shown when a "돌봄 할 시간이에요" alert is opened: says whether that occurrence is already done. */
+fun dueNoticeText(todo: Todo?, log: TodoLog?, day: String, doneBy: String?, doneAt: String?): String {
+    val title = todo?.title ?: log?.title?.takeIf { it.isNotBlank() }
+    if (log != null) return listOfNotNull("이미 완료됐어요", title,
+        listOfNotNull(doneBy, doneAt?.let { "${it}에 완료" }).joinToString(" · ").takeIf { it.isNotBlank() }).joinToString("\n")
+    if (todo == null) return "이미 삭제된 일정이에요."
+    return listOf("돌봄 할 시간이에요", todo.title, listOf(day, todo.due_at).filter { it.isNotBlank() }.joinToString(" "), todo.note)
+        .filter { it.isNotBlank() }.joinToString("\n")
+}
+fun doneTime(at: Timestamp, timezone: String): String = at.toDate().toInstant().atZone(ZoneId.of(timezone))
+    .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))

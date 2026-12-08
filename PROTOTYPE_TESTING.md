@@ -247,3 +247,15 @@ Android 검사는 독립 테스트 기기에 앱/테스트 APK를 `install -r`�
 - 증거 로그: /tmp/dogs-fcm-deploy.log, /tmp/dogs-fcm-functions.json, /tmp/dogs-fcm-live-registration-final.log. 수신/상세 화면: /tmp/dogs-fcm-confirmed.png, /tmp/dogs-fcm-detail-confirmed.png.
 - 한 계정/한 에뮬레이터의 실제 FCM 전달·클릭 검증이다. 두 실제 가족 계정의 요청·응답 전체 흐름, 여러 실기기·제조사 절전 조건, 실제 기기 로그아웃 후 늦은 메시지는 추가 회귀 대상이다. 관련 정책의 로컬 자동 검사와 구분한다. ToDo 시간 알림은 아직 미구현이다.
 - Git HEAD 25bfdfb를 유지했다. 커밋·푸시는 하지 않았다.
+
+## ToDo 시간 도래 알림 로컬 검증 (2026-12-04)
+
+- 브랜치 `feature/todo-reminder`. 설계·결정은 [TODO_REMINDER.md](TODO_REMINDER.md).
+- 서버 단위 테스트: `npm --prefix functions test` 16개 통과(시간 알림 5개 포함).
+- 시간 알림 통합 14개 통과: 전원 발송·문구, 서울 요일, 완료·시간 미정·다른 분 제외, 수락자 단독·대기 요청 무시, 예정 후 가입자·종료 그룹·타 시간대 제외, 중복 실행·같은 날 시간 변경 시 1회, 10분 보완·커서 역행 방지, 삭제 ToDo 제외.
+- 함께 재실행: FCM 서버 통합 34개(시간 알림 표시 필드 2개 추가), 돌봄 요청·변경 제안·그룹 통합, Firestore 규칙 66개 모두 통과.
+- 재현: `npx firebase-tools emulators:exec --project demo-dogs-onboarding --only auth,firestore,functions 'node functions/test/todo-reminders.integration.cjs && node functions/test/push.integration.cjs && node functions/test/care-requests.integration.cjs && node functions/test/todo-changes.integration.cjs && node functions/test/groups.integration.cjs && node tests/firestore-rules.mjs'`
+- Android: JVM 단위 테스트 65개 통과(푸시 표시 3개 추가), Debug·AndroidTest APK 빌드 성공. 연결된 기기가 없어 계측 테스트와 실기기 표시는 미확인.
+- 2026-12-04 사용자 승인으로 dogs-dev-f9a4e에 `todos.due_at` 인덱스 → `sendTodoReminders`(신규, 매분, asia-northeast3)·`onInboxNotificationCreated`(갱신)·Firestore 규칙을 배포했다. 두 함수 ACTIVE 확인.
+- 배포 직후 08:29~08:30(UTC) 두 번은 인덱스 생성 중이라 FAILED_PRECONDITION으로 실패했고, 08:31부터 오류 없이 매분 실행됨을 로그로 확인했다. 커서는 실패한 분에서 진행하지 않는다.
+- 실기기 수신·잠금 화면 표시는 아직 확인하지 않았다. 커밋은 하지 않았다.

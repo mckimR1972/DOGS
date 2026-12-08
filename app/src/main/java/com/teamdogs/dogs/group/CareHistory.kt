@@ -119,7 +119,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
     Column{(if(compact)items.take(3) else items).forEachIndexed{i,item->
         if(i>0) ListDivider()
         val actor=snapshot.memberName(item.actor)
-        val dog=snapshot.dogs.find{it.id==item.dogId}?.name ?: if(item.dogId==null)"공통" else "반려견"
+        val dog=snapshot.dogs.find{it.id==item.dogId}?.name ?: if(item.dogId==null)"공통" else "삭제된 반려견"
         Row(Modifier.fillMaxWidth().heightIn(min=60.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)){
             PersonAvatar(actor,32.dp,highlighted=true)
