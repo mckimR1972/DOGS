@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.push
 
+import com.teamdogs.dogs.localized
 import android.content.Context
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -23,7 +24,7 @@ class DogsMessagingService : FirebaseMessagingService() {
 internal object PushNotifications {
     fun receive(context:Context,data:Map<String,String>,uid:String?,preferencesName:String="dogs_push") {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(PushManager.CHANNEL,"가족 소식",NotificationManager.IMPORTANCE_DEFAULT))
+            NotificationChannel(PushManager.CHANNEL,localized("가족 소식", "Family updates"),NotificationManager.IMPORTANCE_DEFAULT))
         val p=PushEnvelope.parse(data) ?: return
         val prefs=context.getSharedPreferences(preferencesName,Context.MODE_PRIVATE)
         val now=System.currentTimeMillis()

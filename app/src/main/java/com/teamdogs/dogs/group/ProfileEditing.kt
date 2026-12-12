@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.group
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -29,19 +32,19 @@ fun ProfilePhotoEditor(name: String, state: ProfilePhotoState, dogId: String? = 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         val avatar = Modifier.size(72.dp).clip(CircleShape)
         when {
-            state.localPath != null -> LocalPhoto(state.localPath, "$name 프로필 사진", avatar)
+            state.localPath != null -> LocalPhoto(state.localPath, localized("$name 프로필 사진", "$name’s profile photo"), avatar)
             dogId != null -> DogAvatar(name, dogId, 72.dp)
             else -> PersonAvatar(name, 72.dp)
         }
         Column {
-            TextLink(if (state.hasPhoto) "사진 변경" else "사진 등록",
+            TextLink(if (state.hasPhoto) localized("사진 변경", "Change photo") else localized("사진 등록", "Add photo"),
                 { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 Modifier.testTag("pick-profile-photo"), enabled = !state.busy)
-            if (state.hasPhoto) TextLink("사진 삭제", state.onRemove, Modifier.testTag("remove-profile-photo"), enabled = !state.busy)
-            if (state.busy) Text("저장 중이에요…", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            if (state.hasPhoto) TextLink(stringResource(R.string.dogs_remove_photo), state.onRemove, Modifier.testTag("remove-profile-photo"), enabled = !state.busy)
+            if (state.busy) Text(stringResource(R.string.dogs_saving_238), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         }
     }
-    Text("가족 모두에게 보이는 사진이에요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+    Text(stringResource(R.string.dogs_everyone_in_the_group_can_see_this), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 }
 
 /** [saving], [blocked], [error]: same meaning as in the dog dialog. The name is sent only when it changed. */
@@ -51,15 +54,15 @@ internal fun MyProfileDialog(currentName: String, photo: ProfilePhotoState, onSa
     var name by remember { mutableStateOf(currentName) }
     val invalid = name.isBlank() || name.trim().length > 20
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("내 프로필", style = MaterialTheme.typography.titleLarge) }, text = {
+        title = { Text(stringResource(R.string.dogs_my_profile), style = MaterialTheme.typography.titleLarge) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 ProfilePhotoEditor(currentName, photo)
-                DogsTextField("이름", name, { name = it.take(20) }, fieldModifier = Modifier.testTag("profile-name"), enabled = !saving,
-                    error = if (invalid) "이름을 1~20자로 입력해 주세요." else null, helper = "가족 목록과 기록에 이 이름으로 보여요.")
+                DogsTextField(stringResource(R.string.dogs_name), name, { name = it.take(20) }, fieldModifier = Modifier.testTag("profile-name"), enabled = !saving,
+                    error = if (invalid) stringResource(R.string.dogs_enter_a_name_with_1_20_characters) else null, helper = stringResource(R.string.dogs_this_name_appears_in_the_family_list))
                 DialogRequestStatus(saving, blocked, error)
             }
         },
-        confirmButton = { PrimaryButton("저장", { if (name.trim() == currentName) onDismiss() else onSaveName(name.trim()) },
+        confirmButton = { PrimaryButton(stringResource(R.string.dogs_save), { if (name.trim() == currentName) onDismiss() else onSaveName(name.trim()) },
             Modifier.testTag("save-profile"), enabled = !invalid && !photo.busy && !saving && !blocked) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } })
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dogs_close)) } })
 }

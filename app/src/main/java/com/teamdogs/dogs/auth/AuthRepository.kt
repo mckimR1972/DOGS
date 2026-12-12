@@ -1,5 +1,7 @@
 package com.teamdogs.dogs.auth
 
+import com.teamdogs.dogs.AppLanguage
+import com.teamdogs.dogs.localized
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -25,8 +27,6 @@ interface AuthRepository {
 }
 
 class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getInstance()) : AuthRepository {
-    init { auth.setLanguageCode("ko") }
-
     override fun currentSession() = auth.currentUser?.session()
     override fun observe(listener: (AuthSession?) -> Unit): () -> Unit {
         val observer = FirebaseAuth.AuthStateListener { listener(currentSession()) }
@@ -49,6 +49,7 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getIn
         ).awaitAuth()
     }
     override suspend fun sendVerification() {
+        auth.setLanguageCode(AppLanguage.locale.language)
         requireNotNull(auth.currentUser).sendEmailVerification().awaitAuth()
     }
     override suspend fun reloadSession() {
@@ -58,13 +59,14 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getIn
         auth.currentUser?.getIdToken(true)?.awaitAuth()
     }
     override suspend fun sendPasswordReset(email: String) {
+        auth.setLanguageCode(AppLanguage.locale.language)
         auth.sendPasswordResetEmail(email).awaitAuth()
     }
     override fun signOut() = auth.signOut()
 }
 
 private fun FirebaseUser.session() = AuthSession(
-    SignedInUser(displayName.orEmpty().ifBlank { "보호자" }, email.orEmpty(), uid), isEmailVerified,
+    SignedInUser(displayName.orEmpty().ifBlank { localized("보호자", "Caregiver") }, email.orEmpty(), uid), isEmailVerified,
 )
 
 private suspend fun <T> Task<T>.awaitAuth(): T = suspendCancellableCoroutine { continuation ->

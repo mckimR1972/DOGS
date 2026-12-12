@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.group
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +26,7 @@ fun Todo.changeFields(): Map<String, Any?> = mapOf("title" to title, "due_at" to
     "note" to note, "repeat_rule" to mapOf("frequency" to repeat_rule.frequency, "weekdays" to repeat_rule.weekdays.sorted().map { it.toLong() }))
 internal fun Map<String, Any?>.changeTodo(id: String = ""): Todo {
     val repeat = this["repeat_rule"] as? Map<*, *>
-    return Todo(id=id, title=this["title"] as? String ?: "이전 일정", due_at=this["due_at"] as? String ?: "",
+    return Todo(id=id, title=this["title"] as? String ?: localized("이전 일정", "Previous schedule"), due_at=this["due_at"] as? String ?: "",
         dog_id=this["dog_id"] as? String, note=this["note"] as? String ?: "",
         repeat_rule=RepeatRule(repeat?.get("frequency") as? String ?: "daily",
             (repeat?.get("weekdays") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }.orEmpty()))
@@ -39,12 +42,12 @@ class FirebaseTodoChangeRepository(private val functions: FirebaseFunctions = Fi
         val result=functions.getHttpsCallable("proposeTodoChange").call(mapOf("groupId" to request.groupId,
             "requestId" to request.requestId, "todoId" to request.todoId, "base" to request.base,
             "payload" to request.payload, "reason" to request.reason)).awaitGroup()
-        return (result.data as? Map<*, *>)?.get("status") as? String ?: error("응답을 확인하지 못했어요.")
+        return (result.data as? Map<*, *>)?.get("status") as? String ?: error(localized("응답을 확인하지 못했어요.", "Could not confirm the response."))
     }
     override suspend fun resolve(groupId: String, request: ChangeRequest, approve: Boolean): String {
         val result=functions.getHttpsCallable("resolveTodoChange").call(mapOf("groupId" to groupId,
             "requestId" to request.id, "todoId" to request.todo_id, "decision" to if(approve) "approve" else "reject")).awaitGroup()
-        return (result.data as? Map<*, *>)?.get("status") as? String ?: error("응답을 확인하지 못했어요.")
+        return (result.data as? Map<*, *>)?.get("status") as? String ?: error(localized("응답을 확인하지 못했어요.", "Could not confirm the response."))
     }
 }
 data class TodoChangeState(val busy: Boolean=false, val error: String?=null, val message: String?=null)
@@ -57,27 +60,27 @@ class TodoChangeViewModel(private val repository: TodoChangeRepository): ViewMod
         if(mutable.value.busy)return
         val current=snapshot.todos.find{it.id==original.id}
         val error=when {
-            snapshot.user.id==snapshot.group.leader_id || snapshot.members.none{it.user_id==snapshot.user.id} -> "멤버만 변경을 제안할 수 있어요. 그룹장은 직접 수정해 주세요."
-            original.group_id!=snapshot.group.id || edited.id!=original.id || edited.group_id!=original.group_id || current?.changeFields()!=original.changeFields() -> "일정이 변경됐어요. 닫고 최신 일정으로 다시 제안해 주세요."
-            !validTodoInput(edited) || reason.length>500 || (edited.dog_id!=null && snapshot.dogs.none{it.id==edited.dog_id}) -> "제안 내용을 확인해 주세요."
-            original.changeFields()==edited.changeFields() -> "변경할 내용을 입력해 주세요."
+            snapshot.user.id==snapshot.group.leader_id || snapshot.members.none{it.user_id==snapshot.user.id} -> localized("멤버만 변경을 제안할 수 있어요. 그룹장은 직접 수정해 주세요.", "Members can suggest changes. Owners can edit directly.")
+            original.group_id!=snapshot.group.id || edited.id!=original.id || edited.group_id!=original.group_id || current?.changeFields()!=original.changeFields() -> localized("일정이 변경됐어요. 닫고 최신 일정으로 다시 제안해 주세요.", "The schedule changed. Close this window and use the latest schedule.")
+            !validTodoInput(edited) || reason.length>500 || (edited.dog_id!=null && snapshot.dogs.none{it.id==edited.dog_id}) -> localized("제안 내용을 확인해 주세요.", "Review your suggestion.")
+            original.changeFields()==edited.changeFields() -> localized("변경할 내용을 입력해 주세요.", "Enter a change.")
             else -> null
         }
         if(error!=null){mutable.value=TodoChangeState(error=error);return}
         var input=ChangeSubmission(snapshot.group.id,"",original.id,original.changeFields(),edited.changeFields(),reason.trim())
         input=input.copy(requestId=last?.takeIf{it.copy(requestId="")==input}?.requestId ?: UUID.randomUUID().toString())
         last=input
-        run(onSuccess){repository.propose(input);"제안을 보냈어요. 그룹장 승인 후 일정에 반영돼요."}
+        run(onSuccess){repository.propose(input);localized("제안을 보냈어요. 그룹장 승인 후 일정에 반영돼요.", "Suggestion sent. The owner needs to approve it first.")}
     }
     fun resolve(snapshot: GroupSnapshot, request: ChangeRequest, approve: Boolean, onSuccess:()->Unit) {
         if(mutable.value.busy)return
         if(snapshot.group.leader_id!=snapshot.user.id || snapshot.changes.none{it.id==request.id && it.status=="pending"}) {
-            mutable.value=TodoChangeState(error="현재 그룹장만 대기 중인 제안을 처리할 수 있어요.");return
+            mutable.value=TodoChangeState(error=localized("현재 그룹장만 대기 중인 제안을 처리할 수 있어요.", "Only the current owner can review pending changes."));return
         }
         run(onSuccess){when(repository.resolve(snapshot.group.id,request,approve)) {
-            "approved" -> "승인했어요. 일정에 반영됐어요."
-            "rejected" -> "거절했어요. 일정은 유지돼요."
-            else -> "일정이나 그룹 정보가 변경되어 적용하지 않았어요. 처리 결과를 확인해 주세요."
+            "approved" -> localized("승인했어요. 일정에 반영됐어요.", "Approved. Schedule updated.")
+            "rejected" -> localized("거절했어요. 일정은 유지돼요.", "Declined. Schedule unchanged.")
+            else -> localized("일정이나 그룹 정보가 변경되어 적용하지 않았어요. 처리 결과를 확인해 주세요.", "The schedule or group changed. Check the result.")
         }}
     }
     private fun run(onSuccess:()->Unit, action:suspend()->String) {
@@ -89,32 +92,32 @@ class TodoChangeViewModel(private val repository: TodoChangeRepository): ViewMod
                 FirebaseFunctionsException.Code.PERMISSION_DENIED,FirebaseFunctionsException.Code.FAILED_PRECONDITION,
                 FirebaseFunctionsException.Code.INVALID_ARGUMENT,FirebaseFunctionsException.Code.NOT_FOUND,
                 FirebaseFunctionsException.Code.ALREADY_EXISTS,FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED))
-                e.message ?: "요청을 다시 확인해 주세요." else "처리를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.")}
+                e.message?.let(::systemMessage) ?: localized("요청을 다시 확인해 주세요.", "Check the request again.") else localized("처리를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.", "Could not confirm the result. Check your connection and try again."))}
         }
     }
 }
-internal fun ChangeRequest.statusLabel()=when(status){"pending"->"검토 대기";"approved"->"승인됨";"rejected"->"거절됨";"conflict"->"적용 불가";else->"처리 완료"}
+internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검토 대기", "Pending");"approved"->localized("승인됨", "Approved");"rejected"->localized("거절됨", "Declined");"conflict"->localized("적용 불가", "Conflict");else->localized("처리 완료", "Reviewed")}
 @Composable internal fun TodoChangeInbox(snapshot: GroupSnapshot, ui: TodoChangeState, onSelect:(ChangeRequest)->Unit, onDismiss:()->Unit) {
     val leader=snapshot.group.leader_id==snapshot.user.id
     val requests=snapshot.changes.filter{leader || it.proposer_id==snapshot.user.id}
         .sortedWith(compareBy<ChangeRequest>{it.status!="pending"}.thenByDescending{it.created_at})
     AlertDialog(onDismissRequest={if(!ui.busy)onDismiss()},containerColor=MaterialTheme.colorScheme.background,
-        title={Text(if(leader)"변경 제안 검토" else "내 변경 제안")},text={
+        title={Text(if(leader)stringResource(R.string.dogs_review_changes) else stringResource(R.string.dogs_my_suggestions))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ui.message?.let{Text(it,color=MaterialTheme.colorScheme.primary)}
                 ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                if(requests.isEmpty())Text("아직 변경 제안이 없어요.")
+                if(requests.isEmpty())Text(stringResource(R.string.dogs_no_suggestions_yet))
                 requests.forEach{request->
                     ListDivider()
                     Text(request.base.changeTodo().title,style=MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Text("${snapshot.memberName(request.proposer_id)}님의 제안",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        Text(localized("${snapshot.memberName(request.proposer_id)}님의 제안", "From ${snapshot.memberName(request.proposer_id)}"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                         Text(request.statusLabel(),style=MaterialTheme.typography.bodySmall,color=com.teamdogs.dogs.ui.theme.DogsTheme.colors.textTertiary)
                     }
-                    TextLink("내용 보기",{onSelect(request)},Modifier.testTag("change-${request.id}"),enabled=!ui.busy)
+                    TextLink(stringResource(R.string.dogs_details),{onSelect(request)},Modifier.testTag("change-${request.id}"),enabled=!ui.busy)
                 }
             }
-        },confirmButton={TextButton(onClick=onDismiss,enabled=!ui.busy){Text("닫기")}})
+        },confirmButton={TextButton(onClick=onDismiss,enabled=!ui.busy){Text(stringResource(R.string.dogs_close))}})
 }
 @Composable internal fun TodoChangeDetail(snapshot:GroupSnapshot, request:ChangeRequest, ui:TodoChangeState,
     onResolve:(Boolean)->Unit,onDismiss:()->Unit,canRespond:Boolean=true) {
@@ -122,34 +125,34 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->"검토 대기"
     val leader=snapshot.group.leader_id==snapshot.user.id
     fun description(fields:Map<String,Any?>):String {
         val todo=fields.changeTodo()
-        val dog=if(todo.dog_id==null)"그룹 공통" else snapshot.dogs.find{it.id==todo.dog_id}?.name ?: "이전 반려견"
+        val dog=if(todo.dog_id==null)localized("그룹 공통", "Shared") else snapshot.dogs.find{it.id==todo.dog_id}?.name ?: localized("이전 반려견", "Former dog")
         return "${todo.title}\n${todo.scheduleText()}, $dog" + if(todo.note.isBlank())"" else "\n${todo.note}"
     }
     AlertDialog(onDismissRequest={if(!ui.busy)onDismiss()},containerColor=MaterialTheme.colorScheme.background,
-        title={Text("변경 제안")},text={
+        title={Text(stringResource(R.string.dogs_suggestions))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Text(request.statusLabel(),Modifier.testTag("change-status"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-                Text("제안자: ${snapshot.memberName(request.proposer_id)}",style=MaterialTheme.typography.bodySmall)
-                Text("변경 전",style=MaterialTheme.typography.titleSmall);Text(description(request.base))
-                ListDivider();Text("제안 내용",style=MaterialTheme.typography.titleSmall);Text(description(request.payload))
-                if(request.reason.isNotBlank()){Text("제안 이유",style=MaterialTheme.typography.titleSmall);Text(request.reason)}
-                if(request.resolution.isNotBlank())Text(request.resolution,color=MaterialTheme.colorScheme.error)
-                request.resolved_by?.let{Text("처리자: ${snapshot.memberName(it)}",style=MaterialTheme.typography.bodySmall)}
-                if(request.status=="pending")Text("승인 전에는 일정이 바뀌지 않아요. 기존 돌봄 기록은 유지돼요.",style=MaterialTheme.typography.bodySmall)
+                Text(localized("제안자: ${snapshot.memberName(request.proposer_id)}", "Suggested by ${snapshot.memberName(request.proposer_id)}"),style=MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.dogs_before),style=MaterialTheme.typography.titleSmall);Text(description(request.base))
+                ListDivider();Text(stringResource(R.string.dogs_suggested_change),style=MaterialTheme.typography.titleSmall);Text(description(request.payload))
+                if(request.reason.isNotBlank()){Text(stringResource(R.string.dogs_reason),style=MaterialTheme.typography.titleSmall);Text(request.reason)}
+                if(request.resolution.isNotBlank())Text(systemMessage(request.resolution),color=MaterialTheme.colorScheme.error)
+                request.resolved_by?.let{Text(localized("처리자: ${snapshot.memberName(it)}", "Reviewed by ${snapshot.memberName(it)}"),style=MaterialTheme.typography.bodySmall)}
+                if(request.status=="pending")Text(stringResource(R.string.dogs_the_schedule_stays_the_same_until_approval),style=MaterialTheme.typography.bodySmall)
                 ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                 if(ui.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-        },confirmButton={if(leader && request.status=="pending")PrimaryButton("승인",{decision=true},enabled=!ui.busy && canRespond)
-            else TextButton(onClick=onDismiss,enabled=!ui.busy){Text("닫기")}},
+        },confirmButton={if(leader && request.status=="pending")PrimaryButton(stringResource(R.string.dogs_approve),{decision=true},enabled=!ui.busy && canRespond)
+            else TextButton(onClick=onDismiss,enabled=!ui.busy){Text(stringResource(R.string.dogs_close))}},
         dismissButton={Row{
-            if(leader && request.status=="pending")TextButton(onClick={decision=false},enabled=!ui.busy && canRespond){Text("거절")}
-            if(leader && request.status=="pending")TextButton(onClick=onDismiss,enabled=!ui.busy){Text("닫기")}
+            if(leader && request.status=="pending")TextButton(onClick={decision=false},enabled=!ui.busy && canRespond){Text(stringResource(R.string.dogs_decline_282))}
+            if(leader && request.status=="pending")TextButton(onClick=onDismiss,enabled=!ui.busy){Text(stringResource(R.string.dogs_close))}
         }})
     decision?.takeIf{request.status=="pending"}?.let{approve->
         AlertDialog(onDismissRequest={if(!ui.busy)decision=null},containerColor=MaterialTheme.colorScheme.background,
-            title={Text(if(approve)"이 제안을 승인할까요?" else "이 제안을 거절할까요?")},
-            text={Column{Text(if(approve)"제안 내용을 일정에 반영해요. 다른 수정이 있었다면 적용하지 않아요." else "기존 일정을 유지하고 제안자에게 거절 결과를 표시해요.");ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
-            confirmButton={TextButton(onClick={onResolve(approve)},enabled=!ui.busy && canRespond,modifier=Modifier.testTag("confirm-change")){Text(if(ui.busy)"처리 중…" else "확인")}},
-            dismissButton={TextButton(onClick={decision=null},enabled=!ui.busy){Text("취소")}})
+            title={Text(if(approve)stringResource(R.string.dogs_approve_this_change) else stringResource(R.string.dogs_decline_this_change))},
+            text={Column{Text(if(approve)stringResource(R.string.dogs_this_updates_the_schedule_unless_someone_has) else stringResource(R.string.dogs_the_schedule_stays_the_same_the_sender));ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
+            confirmButton={TextButton(onClick={onResolve(approve)},enabled=!ui.busy && canRespond,modifier=Modifier.testTag("confirm-change")){Text(if(ui.busy)stringResource(R.string.dogs_processing) else stringResource(R.string.dogs_confirm))}},
+            dismissButton={TextButton(onClick={decision=null},enabled=!ui.busy){Text(stringResource(R.string.dogs_cancel))}})
     }
 }

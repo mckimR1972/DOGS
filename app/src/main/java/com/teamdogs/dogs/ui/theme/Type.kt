@@ -2,16 +2,21 @@ package com.teamdogs.dogs.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.teamdogs.dogs.R
+
+private val Family = FontFamily(
+    Font(R.font.pretendard_regular, FontWeight.Normal),
+    Font(R.font.pretendard_medium, FontWeight.Medium),
+    Font(R.font.pretendard_semibold, FontWeight.SemiBold),
+    Font(R.font.pretendard_bold, FontWeight.Bold),
+)
 
 // Type scale from design/tokens.json → typography.
-// FontFamily.Default renders Korean with the platform's Noto Sans CJK, which matches the Figma file (Noto Sans KR).
-// Pretendard is the long-term choice; bundling it is a separate change (APK size + OFL license file).
-private val Family = FontFamily.Default
-
 private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
     fontFamily = Family,
     fontSize = size.sp,
@@ -21,7 +26,11 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
     fontFeatureSettings = "tnum",
 )
 
+private val defaults = Typography()
+
 val Typography = Typography(
+    displayLarge = defaults.displayLarge.copy(fontFamily = Family),
+    displayMedium = defaults.displayMedium.copy(fontFamily = Family),
     displaySmall = style(30, 38, FontWeight.Bold, -0.02),
     headlineLarge = style(28, 36, FontWeight.Bold, -0.025),
     headlineMedium = style(24, 33, FontWeight.Bold, -0.02),

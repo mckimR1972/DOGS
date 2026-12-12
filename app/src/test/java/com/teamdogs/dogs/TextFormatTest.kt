@@ -47,6 +47,24 @@ class TextFormatTest {
         assertEquals("12월 4일 19:05", friendlyDayTime(at, "없는/시간대"))
     }
 
+    @Test fun durationTextSwitchesToHoursFromSixtyMinutes() {
+        assertEquals("1분", durationText(1, english = false))
+        assertEquals("59분", durationText(59, english = false))
+        assertEquals("1시간", durationText(60, english = false))
+        assertEquals("1시간 1분", durationText(61, english = false))
+        assertEquals("2시간 5분", durationText(125, english = false))
+        assertEquals("0분", durationText(-3, english = false))
+    }
+
+    @Test fun durationTextUsesShortUnitsInEnglish() {
+        assertEquals("1 min", durationText(1, english = true))
+        assertEquals("45 min", durationText(45, english = true))
+        assertEquals("1 hr", durationText(60, english = true))
+        assertEquals("1 hr 1 min", durationText(61, english = true))
+        assertEquals("2 hr", durationText(120, english = true))
+        assertEquals("2 hr 43 min", durationText(163, english = true))
+    }
+
     @Test fun scheduleTextReadsAsAPhrase() {
         assertEquals("매일 07:30", Todo(due_at = "07:30").scheduleText())
         assertEquals("월·수 반복 19:00", Todo(due_at = "19:00", repeat_rule = RepeatRule("weekly", listOf(3, 1))).scheduleText())

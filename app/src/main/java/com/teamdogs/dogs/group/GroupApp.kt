@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.group
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import com.teamdogs.dogs.push.*
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -55,14 +58,14 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
         watchdog = viewModelScope.launch {
             kotlinx.coroutines.delay(25_000)
             if (!mutable.value.initialized) mutable.value = mutable.value.copy(busy = writing,
-                error = "서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.")
+                error = localized("서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.", "Waiting for the server. Check your connection or try again."))
         }
         observation = viewModelScope.launch {
             repository.observe().retryWhen { error, attempt ->
                 if (error is CancellationException) throw error
                 val denied = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                mutable.value = if (denied) GroupUiState(busy = writing, error = "그룹 소속을 다시 확인하고 있어요.")
-                    else mutable.value.copy(busy = writing, syncing = true, error = "실시간 연결을 다시 시도하고 있어요.")
+                mutable.value = if (denied) GroupUiState(busy = writing, error = localized("그룹 소속을 다시 확인하고 있어요.", "Checking group membership…"))
+                    else mutable.value.copy(busy = writing, syncing = true, error = localized("실시간 연결을 다시 시도하고 있어요.", "Reconnecting to live updates…"))
                 kotlinx.coroutines.delay(minOf(1_000L * (attempt + 1), 10_000L))
                 true
             }.collect { update ->
@@ -79,8 +82,8 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
      * its own failure on screen reads it from this callback instead.
      */
     private fun write(onResult: (String?) -> Unit = {}, action: suspend () -> Unit) {
-        if (mutable.value.syncing) { onResult("연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요."); return }
-        if (writing) { onResult("다른 저장을 마무리하고 있어요. 잠시 후 다시 시도해 주세요."); return }
+        if (mutable.value.syncing) { onResult(localized("연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요.", "Checking connection. Try again shortly.")); return }
+        if (writing) { onResult(localized("다른 저장을 마무리하고 있어요. 잠시 후 다시 시도해 주세요.", "Finishing another save. Try again shortly.")); return }
         writing = true
         mutable.value = mutable.value.copy(busy = true, error = null)
         viewModelScope.launch {
@@ -89,12 +92,12 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 val message = if (e is UserFacingException) e.message else when ((e as? FirebaseFirestoreException)?.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요."
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> localized("이 작업의 권한이 없거나 그룹 소속이 변경됐어요.", "You don’t have permission or your membership changed.")
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
                     else -> groupActionError(e)
                 }
                 mutable.value = mutable.value.copy(error = message)
-                failure = message ?: "저장하지 못했어요. 잠시 후 다시 시도해 주세요."
+                failure = message ?: localized("저장하지 못했어요. 잠시 후 다시 시도해 주세요.", "Could not save. Try again shortly.")
             } finally {
                 writing = false; mutable.value = mutable.value.copy(busy = false)
             }
@@ -198,7 +201,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     }
     LaunchedEffect(pendingPush,ui.initialized,snapshot?.group?.id,ui.syncing) {
         if(pendingPush!=null && ui.initialized && !ui.syncing && (pendingPush.uid!=account.uid || snapshot==null)) {
-            android.widget.Toast.makeText(context,"현재 계정·그룹에서 열 수 없는 알림이에요.",android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context,localized("현재 계정·그룹에서 열 수 없는 알림이에요.", "This alert is unavailable for this account or group."),android.widget.Toast.LENGTH_SHORT).show()
             onPushConsumed()
         }
     }
@@ -262,7 +265,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
                 CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(),
-                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(", ") else "${snapshot.memberName(log.done_by)} 완료", log != null)
+                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(", ") else localized("${snapshot.memberName(log.done_by)} 완료", "Done by ${snapshot.memberName(log.done_by)}"), log != null)
             }, photos = localPhotos.filter { photo -> snapshot.dogs.any { it.id == photo.petId } }, day = snapshot.day))
     }
     val photoModel = rememberPhotoModel(account.uid, snapshot.group.id)
@@ -310,12 +313,12 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val noticeScope = rememberCoroutineScope()
     fun openRequests(){careModel.clearMessage();careListReceived=true;carePage="list";careSelected=null}
     fun openNotification(notice:Notification){
-        if(notice.group_id!=snapshot.group.id){noticeInfo="이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.";return}
+        if(notice.group_id!=snapshot.group.id){noticeInfo=localized("이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.", "This alert is from a previous group. Details are unavailable.");return}
         careModel.read(notice)
         when(notice.type){
-            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
-            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
-            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo=listOf(todo.title,todo.scheduleText(),todo.note).filter{it.isNotBlank()}.joinToString("\n")}?:run{noticeInfo="이미 삭제된 일정이에요."}
+            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo=localized("요청을 찾을 수 없어요. 연결 상태를 확인해 주세요.", "Request not found. Check your connection.")}
+            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo=localized("제안을 찾을 수 없어요.", "Suggestion not found.")}
+            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo=listOf(todo.title,todo.scheduleText(),todo.note).filter{it.isNotBlank()}.joinToString("\n")}?:run{noticeInfo=localized("이미 삭제된 일정이에요.", "This schedule was deleted.")}
             "todo_due" -> {
                 val todo=snapshot.todos.find{it.id==notice.ref_id}
                 val day=notice.occurrence_day.ifBlank{snapshot.day}
@@ -329,7 +332,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                     show(log)
                 }
             }
-            else -> noticeInfo="${notice.title}\n${notice.body}"
+            else -> noticeInfo="${systemMessage(notice.title)}\n${notice.displayBody()}"
         }
     }
     LaunchedEffect(pendingPush,accountKey,ui.syncing,careUi.syncing) {
@@ -338,10 +341,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         try {
             val notice=FirebaseFirestore.getInstance().document("users/${account.uid}/notifications/${target.notificationId}")
                 .get(Source.SERVER).awaitGroup().toObject(Notification::class.java)
-            if(notice==null)noticeInfo="알림을 찾을 수 없어요." else openNotification(notice.copy(id=target.notificationId))
+            if(notice==null)noticeInfo=localized("알림을 찾을 수 없어요.", "Notification not found.") else openNotification(notice.copy(id=target.notificationId))
             onPushConsumed()
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){carePage="notifications";noticeInfo="알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.";onPushConsumed()}
+        catch(_:Exception){carePage="notifications";noticeInfo=localized("알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.", "Reconnect and open this notification from your inbox.");onPushConsumed()}
     }
     var editingProfile by remember(snapshot.group.id) { mutableStateOf(false) }
     var editingDog by remember(snapshot.group.id) { mutableStateOf<Pair<Dog, Boolean>?>(null) } // dog to isNew
@@ -351,7 +354,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
             trackColor = DogsTheme.colors.divider)
         if (ui.syncing && ui.error == null) Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
-            Text("연결 확인 중이에요. 최근 저장된 내용을 보고 있어요.", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.dogs_checking_connection_showing_saved_data), style = MaterialTheme.typography.bodyMedium)
         }
         ui.error?.let { Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
@@ -388,10 +391,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         "list" -> CareRequestList(snapshot,careUi,{careModel.clearMessage();careInitialTodo=null;carePage="compose"},{careSelected=it;careModel.clearMessage();carePage="detail"},{carePage=""},receivedInitially=careListReceived,onTabChange={careListReceived=it})
         "compose" -> CareRequestEditor(snapshot,careUi,careInitialTodo,{to,content,day,todo->if(!ui.syncing)careModel.send(snapshot,to,content,day,todo){careListReceived=false;carePage="list"}},{carePage="list"})
         "detail" -> careUi.data.requests.find{it.id==careSelected}?.let{CareRequestDetail(snapshot,it,careUi,{accepted->if(!ui.syncing)careModel.respond(snapshot,it,accepted)},{carePage="list"})}
-            ?: InboxPage("돌봄 요청",{carePage="list"}){Text("요청을 찾을 수 없어요. 그룹 소속이나 연결 상태를 확인해 주세요.")}
+            ?: InboxPage(stringResource(R.string.dogs_care_requests),{carePage="list"}){Text(stringResource(R.string.dogs_request_not_found_check_your_group_and))}
         "notifications" -> NotificationInbox(careUi,snapshot.group.id,::openNotification,careModel::more,{carePage=""},timezone=snapshot.group.timezone)
     }
-    noticeInfo?.let{message->AlertDialog(onDismissRequest={noticeInfo=null},title={Text("돌봄 소식")},text={Text(message)},confirmButton={TextButton(onClick={noticeInfo=null}){Text("확인")}})}
+    noticeInfo?.let{message->AlertDialog(onDismissRequest={noticeInfo=null},title={Text(stringResource(R.string.dogs_care_updates))},text={Text(message)},confirmButton={TextButton(onClick={noticeInfo=null}){Text(stringResource(R.string.dogs_confirm))}})}
     if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
         onEdit = { openTodo(it, false) }, onDismiss = { showTodos = false })
     todoTarget?.takeIf { canManageTodos }?.let { target ->
@@ -405,10 +408,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     proposalTarget?.takeIf{!canManageTodos}?.let { original ->
         var reason by rememberSaveable(snapshot.group.id,original.id) { mutableStateOf("") }
         TodoEditorDialog(original,false,snapshot.dogs,
-            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) "서버 연결을 확인한 뒤 다시 보내 주세요." else null),
+            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) stringResource(R.string.dogs_check_your_connection_and_send_again) else null),
             onDismiss={if(!changeUi.busy)proposalTarget=null},
             onSave={draft->if(!ui.syncing)changeModel.propose(snapshot,original,draft,reason){proposalTarget=null;showChangeInbox=true}},
-            onDelete={},proposal=true,extraContent={DogsTextField("제안 이유 (선택)",reason,{reason=it.take(500)},
+            onDelete={},proposal=true,extraContent={DogsTextField(stringResource(R.string.dogs_reason_optional),reason,{reason=it.take(500)},
                 enabled=!changeUi.busy,fieldModifier=Modifier.testTag("change-reason"))})
     }
     if(showChangeInbox) TodoChangeInbox(snapshot,changeUi,
@@ -446,8 +449,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onDelete = { model.deleteDog(snapshot.group.id, dog.id, dogRequest.start(closeDog)) },
             deleteHint = when {
                 isNew -> null
-                !canManageTodos -> "반려견 삭제는 그룹장만 할 수 있어요."
-                snapshot.dogs.size <= 1 -> "마지막 반려견은 삭제할 수 없어요."
+                !canManageTodos -> stringResource(R.string.dogs_only_the_group_owner_can_remove_a)
+                snapshot.dogs.size <= 1 -> stringResource(R.string.dogs_your_group_needs_at_least_one_dog)
                 else -> null
             }, saving = dogRequest.saving, blocked = ui.busy || ui.syncing, error = dogRequest.error)
     }
@@ -466,8 +469,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val quiet = DogsTheme.colors.textTertiary
     when {
         // Closing the dialog does not cancel what was already sent, so say so instead of offering "취소".
-        saving -> Text("처리하고 있어요. 창을 닫아도 요청은 계속 진행돼요.", style = MaterialTheme.typography.bodySmall, color = quiet)
-        blocked -> Text("연결 확인이나 다른 저장이 끝나면 저장할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        saving -> Text(stringResource(R.string.dogs_processing_you_can_close_this_window), style = MaterialTheme.typography.bodySmall, color = quiet)
+        blocked -> Text(stringResource(R.string.dogs_wait_for_the_connection_check_or_previous), style = MaterialTheme.typography.bodySmall, color = quiet)
     }
     if (error != null) Text(error, Modifier.testTag("dialog-error"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)
@@ -490,37 +493,37 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     // While a request is out, the fields are locked: a later edit would otherwise be dropped when the dialog closes.
     val editable = !saving
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text(if (isNew) "반려견 추가" else "반려견 정보", style = MaterialTheme.typography.titleLarge) }, text = {
+        title = { Text(if (isNew) stringResource(R.string.dogs_add_dog) else stringResource(R.string.dogs_dog_profile), style = MaterialTheme.typography.titleLarge) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (photo != null) ProfilePhotoEditor(dog.name, photo, dogId = dog.id)
-            else if (isNew) Text("사진은 추가한 뒤 정보 수정에서 등록할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-            DogsTextField("이름", name, { name = it.take(20) }, enabled = editable, isError = invalid && name.isBlank())
-            DogsTextField("견종 (선택)", breed, { breed = it.take(60) }, enabled = editable)
-            DogsTextField("생일 (선택)", birth, { birth = it.take(10) }, enabled = editable, placeholder = "2021-03-14")
-            DogsTextField("체중 kg (선택)", weight, { weight = it.take(8) }, enabled = editable, placeholder = "3.2",
-                error = if (invalid) "이름, 생일(YYYY-MM-DD) 또는 체중(0~200)을 확인해 주세요." else null)
-            if (canDelete) TextLink("이 반려견 삭제", { confirmDelete = true }, Modifier.testTag("delete-dog"), enabled = !saving && !blocked,
+            else if (isNew) Text(stringResource(R.string.dogs_you_can_add_a_photo_later_in), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            DogsTextField(stringResource(R.string.dogs_name), name, { name = it.take(20) }, enabled = editable, isError = invalid && name.isBlank())
+            DogsTextField(stringResource(R.string.dogs_breed_optional), breed, { breed = it.take(60) }, enabled = editable)
+            DogsTextField(stringResource(R.string.dogs_birthday_optional), birth, { birth = it.take(10) }, enabled = editable, placeholder = "2021-03-14")
+            DogsTextField(stringResource(R.string.dogs_weight_in_kg_optional), weight, { weight = it.take(8) }, enabled = editable, placeholder = "3.2",
+                error = if (invalid) stringResource(R.string.dogs_check_the_name_birthday_yyyy_mm_dd) else null)
+            if (canDelete) TextLink(stringResource(R.string.dogs_remove_dog), { confirmDelete = true }, Modifier.testTag("delete-dog"), enabled = !saving && !blocked,
                 color = MaterialTheme.colorScheme.error, trailing = DogsIcons.Trash)
             else deleteHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary) }
             DialogRequestStatus(saving, blocked, error)
         }
-    }, confirmButton = { PrimaryButton(if (isNew) "추가" else "저장", {
+    }, confirmButton = { PrimaryButton(if (isNew) stringResource(R.string.dogs_add) else stringResource(R.string.dogs_save), {
         val parsedWeight = weight.toDoubleOrNull()
         val valid = name.isNotBlank() && (birth.isBlank() || runCatching { LocalDate.parse(birth) }.isSuccess) &&
             (weight.isBlank() || (parsedWeight != null && parsedWeight > 0 && parsedWeight <= 200))
         if (valid) { invalid = false; onSave(dog.copy(name = name.trim(), breed = breed.trim(), birth = birth.ifBlank { null }, weight = parsedWeight)) }
         else invalid = true
     }, Modifier.testTag("save-dog"), enabled = !saving && !blocked) },
-        dismissButton = { TextButton(onClick = onDismiss, Modifier.testTag("close-dog")) { Text(if (saving) "닫기" else "취소") } })
+        dismissButton = { TextButton(onClick = onDismiss, Modifier.testTag("close-dog")) { Text(if (saving) stringResource(R.string.dogs_close) else stringResource(R.string.dogs_cancel)) } })
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("${dog.name.withObjectParticle()} 삭제할까요?", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(localized("${dog.name.withObjectParticle()} 삭제할까요?", "Remove ${dog.name}?"), style = MaterialTheme.typography.titleLarge) },
         text = { Text(listOfNotNull(
-            if (linkedTodos > 0) "${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요." else null,
-            "태그된 사진은 '공통'으로 옮겨지고, 지난 완료 기록은 남아요.",
-            "삭제하면 되돌릴 수 없어요.").joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
+            if (linkedTodos > 0) localized("${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요.", "Schedules to delete for ${dog.name}: $linkedTodos.") else null,
+            stringResource(R.string.dogs_tagged_photos_move_to_shared_past_care),
+            stringResource(R.string.dogs_this_can_t_be_undone)).joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
         // The connection can drop while this confirmation is open; a delete that cannot be sent stays unavailable.
         confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }, Modifier.testTag("confirm-delete-dog"),
             enabled = !saving && !blocked, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Text("삭제") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }, Modifier.testTag("cancel-delete-dog")) { Text("취소") } })
+            Text(stringResource(R.string.dogs_delete)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }, Modifier.testTag("cancel-delete-dog")) { Text(stringResource(R.string.dogs_cancel)) } })
 }

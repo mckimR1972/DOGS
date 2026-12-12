@@ -12,12 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.teamdogs.dogs.R
 import com.teamdogs.dogs.ui.components.FeatureCard
 import com.teamdogs.dogs.ui.components.PrimaryButton
 import com.teamdogs.dogs.ui.components.TextLink
@@ -37,11 +39,11 @@ internal fun GroupLoadingScreen(error: String?, onRetry: () -> Unit, onExit: () 
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("dogs", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
-                    TextLink("로그아웃", onExit)
+                    TextLink(stringResource(R.string.dogs_sign_out), onExit)
                 }
                 if (error == null) {
                     Text(
-                        "우리 그룹 정보를 불러오고 있어요…",
+                        stringResource(R.string.dogs_loading_your_group),
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
                             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
@@ -55,7 +57,7 @@ internal fun GroupLoadingScreen(error: String?, onRetry: () -> Unit, onExit: () 
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                        PrimaryButton("다시 시도", onRetry, Modifier.fillMaxWidth())
+                        PrimaryButton(stringResource(R.string.dogs_retry), onRetry, Modifier.fillMaxWidth())
                     }
                 }
             }

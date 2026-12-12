@@ -1,5 +1,9 @@
 package com.teamdogs.dogs.group
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.AppLanguage
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -53,12 +57,12 @@ class FirebaseGroupInviteRepository(private val functions: FirebaseFunctions = F
     }
 }
 fun groupActionError(e: Exception): String = when ((e as? FirebaseFunctionsException)?.code) {
-    FirebaseFunctionsException.Code.NOT_FOUND -> "사용할 수 없는 초대 코드예요. 그룹장에게 새 코드를 요청해 주세요."
-    FirebaseFunctionsException.Code.PERMISSION_DENIED -> "현재 그룹장만 초대 코드를 관리할 수 있어요."
-    FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "이미 다른 그룹에 소속되어 있거나 소속 확인이 필요해요. 그룹 정보를 다시 확인해 주세요."
-    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "시도가 너무 많아요. 잠시 후 다시 시도해 주세요."
-    FirebaseFunctionsException.Code.UNAUTHENTICATED -> "로그인과 이메일 인증 상태를 다시 확인해 주세요."
-    else -> "서버 응답을 확인하지 못했어요. 그룹 정보를 새로고침하거나 다시 시도해 주세요."
+    FirebaseFunctionsException.Code.NOT_FOUND -> localized("사용할 수 없는 초대 코드예요. 그룹장에게 새 코드를 요청해 주세요.", "Invalid invite code. Ask the owner for a new one.")
+    FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹장만 초대 코드를 관리할 수 있어요.", "Only the current owner can manage invite codes.")
+    FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("이미 다른 그룹에 소속되어 있거나 소속 확인이 필요해요. 그룹 정보를 다시 확인해 주세요.", "You may already be in a group. Check your membership.")
+    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> localized("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
+    FirebaseFunctionsException.Code.UNAUTHENTICATED -> localized("로그인과 이메일 인증 상태를 다시 확인해 주세요.", "Check that you’re signed in and your email is verified.")
+    else -> localized("서버 응답을 확인하지 못했어요. 그룹 정보를 새로고침하거나 다시 시도해 주세요.", "No confirmation from the server. Refresh your group or try again.")
 }
 data class GroupInviteState(val busy: Boolean = false, val error: String? = null,
     val preview: InvitePreview? = null, val checkedCode: String = "", val invite: GroupInvite? = null)
@@ -112,14 +116,14 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
             Text("dogs", style = MaterialTheme.typography.displaySmall)
             RailMotif(Modifier.width(220.dp))
             Spacer(Modifier.height(8.dp))
-            Text("함께 돌보는 시작", style = MaterialTheme.typography.headlineMedium)
-            Text("우리 가족의 공간을 만들거나, 초대받은 그룹에 참여해 주세요.", style = MaterialTheme.typography.bodyLarge,
+            Text(stringResource(R.string.dogs_care_together), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.dogs_create_a_space_for_your_family_or), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            PrimaryButton("새 그룹 만들기", onCreate, Modifier.fillMaxWidth())
-            SecondaryButton("초대 코드로 참여하기", onJoin, Modifier.fillMaxWidth())
-            Text("한 사람은 하나의 그룹에 참여할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-            TextLink("로그아웃", onExit)
+            PrimaryButton(stringResource(R.string.dogs_create_group), onCreate, Modifier.fillMaxWidth())
+            SecondaryButton(stringResource(R.string.dogs_join_with_a_code), onJoin, Modifier.fillMaxWidth())
+            Text(stringResource(R.string.dogs_you_can_join_one_group_at_a), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            TextLink(stringResource(R.string.dogs_sign_out), onExit)
         }
     }
 }
@@ -129,17 +133,17 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
     var code by rememberSaveable { mutableStateOf("") }
     BackHandler { if (!ui.busy) onBack() }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
-        Box(Modifier.statusBarsPadding()) { BackTopBar("가족 그룹에 참여하기", onBack, enabled = !ui.busy) }
+        Box(Modifier.statusBarsPadding()) { BackTopBar(stringResource(R.string.dogs_join_a_family_group), onBack, enabled = !ui.busy) }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("초대받은 그룹의 반려견, 돌봄 기록과 사진을 함께 볼 수 있어요.", style = MaterialTheme.typography.bodyLarge,
+            Text(stringResource(R.string.dogs_see_the_group_s_dogs_care_history), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DogsTextField("가족에게 표시할 이름", name, { name = it.take(20) }, enabled = !ui.busy)
-            DogsTextField("초대 코드 8자리", code, { code = normalizeInviteCode(it).take(8); onCodeChanged() }, enabled = !ui.busy,
-                helper = "그룹장에게 받은 코드를 입력해 주세요.")
+            DogsTextField(stringResource(R.string.dogs_display_name), name, { name = it.take(20) }, enabled = !ui.busy)
+            DogsTextField(stringResource(R.string.dogs_8_character_invite_code), code, { code = normalizeInviteCode(it).take(8); onCodeChanged() }, enabled = !ui.busy,
+                helper = stringResource(R.string.dogs_enter_the_code_from_the_group_owner))
             // The label must stay readable while busy (the progress bar below shows the wait), so no loading spinner here.
-            PrimaryButton("코드 확인", { onPreview(code) }, Modifier.fillMaxWidth(),
+            PrimaryButton(stringResource(R.string.dogs_check_code), { onPreview(code) }, Modifier.fillMaxWidth(),
                 enabled = !ui.busy && Regex("[A-HJ-NP-Z2-9]{8}").matches(code))
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                 trackColor = DogsTheme.colors.divider)
@@ -147,16 +151,16 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
                 Banner(icon = DogsIcons.Info) {
                     Text(message, style = MaterialTheme.typography.bodyMedium)
                     // Membership is watched live; this is only a way out when a failed join left it uncertain.
-                    TextLink("그룹 정보 다시 확인", onRefresh, Modifier.offset(x = (-8).dp), enabled = !ui.busy)
+                    TextLink(stringResource(R.string.dogs_refresh_group), onRefresh, Modifier.offset(x = (-8).dp), enabled = !ui.busy)
                 }
             }
             ui.preview?.takeIf { code == ui.checkedCode }?.let { preview ->
                 FeatureCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("‘${preview.groupName}’ 그룹에 참여하시겠어요?", style = MaterialTheme.typography.titleMedium)
-                        Text("참여하면 일반 멤버가 돼요. 반려견을 다시 등록할 필요는 없어요.", style = MaterialTheme.typography.bodyMedium,
+                        Text(localized("‘${preview.groupName}’ 그룹에 참여하시겠어요?", "Join “${preview.groupName}”?"), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.dogs_you_ll_join_as_a_member_no), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        PrimaryButton("참여하기", { onJoin(name) }, Modifier.fillMaxWidth(), enabled = !ui.busy && name.isNotBlank())
+                        PrimaryButton(stringResource(R.string.dogs_join), { onJoin(name) }, Modifier.fillMaxWidth(), enabled = !ui.busy && name.isNotBlank())
                     }
                 }
             }
@@ -171,9 +175,9 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
     var confirmation by remember { mutableStateOf<String?>(null) }
     var copied by remember(ui.invite) { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("가족 초대", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(stringResource(R.string.dogs_invite_family), style = MaterialTheme.typography.titleLarge) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("코드를 받은 가족은 로그인 후 우리 그룹에 참여할 수 있어요.", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.dogs_after_signing_in_your_family_can_join), style = MaterialTheme.typography.bodyMedium)
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                 trackColor = DogsTheme.colors.divider)
             ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -182,34 +186,36 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
                     Text(invite.code.chunked(4).joinToString(" "), style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(4.dp))
-                    Text("${Instant.ofEpochMilli(invite.expiresAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"))}까지 쓸 수 있어요",
+                    val expires = Instant.ofEpochMilli(invite.expiresAt).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern(localized("M월 d일 HH:mm", "MMM d, HH:mm"), AppLanguage.locale))
+                    Text(localized("${expires}까지 쓸 수 있어요", "Valid until $expires"),
                         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(if (copied) "복사했어요" else "코드 복사", {
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DOGS 초대 코드", invite.code)); copied = true
+                    SecondaryButton(if (copied) localized("복사했어요", "Copied") else localized("코드 복사", "Copy code"), {
+                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(localized("DOGS 초대 코드", "DOGS invite code"), invite.code)); copied = true
                     }, Modifier.weight(1f), enabled = !ui.busy)
-                    PrimaryButton("공유", {
+                    PrimaryButton(stringResource(R.string.dogs_share), {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "DOGS에서 함께 돌봐요! 초대 코드: ${invite.code}\n로그인 후 ‘초대 코드로 참여하기’에 입력해 주세요. 코드는 발급 후 24시간 동안 유효해요.")
-                        }, "초대 코드 공유"))
+                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, localized("DOGS에서 함께 돌봐요! 초대 코드: ${invite.code}\n로그인 후 ‘초대 코드로 참여하기’에 입력해 주세요. 코드는 발급 후 24시간 동안 유효해요.", "Join me on DOGS! Invite code: ${invite.code}\nSign in and choose “Join with a code”. The code expires 24 hours after issue."))
+                        }, localized("초대 코드 공유", "Share invite code")))
                     }, Modifier.weight(1f), enabled = !ui.busy)
                 }
                 Column(Modifier.offset(x = (-8).dp)) { // lines the link text up with the card above
-                    TextLink("새 코드 발급", { confirmation = "rotate" }, enabled = !ui.busy)
-                    TextLink("초대 코드 취소", { confirmation = "revoke" }, enabled = !ui.busy, color = MaterialTheme.colorScheme.error)
+                    TextLink(stringResource(R.string.dogs_new_code), { confirmation = "rotate" }, enabled = !ui.busy)
+                    TextLink(stringResource(R.string.dogs_revoke_code), { confirmation = "revoke" }, enabled = !ui.busy, color = MaterialTheme.colorScheme.error)
                 }
             } else if (!ui.busy) {
-                Text("현재 사용할 수 있는 코드가 없어요.", style = MaterialTheme.typography.bodyMedium,
+                Text(stringResource(R.string.dogs_no_active_code), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PrimaryButton("초대 코드 발급", { onAction("issue") }, Modifier.fillMaxWidth())
+                PrimaryButton(stringResource(R.string.dogs_create_code), { onAction("issue") }, Modifier.fillMaxWidth())
                 // After a failed request the code on the server is unknown; this reads it again.
-                if (ui.error != null) TextLink("다시 확인", { onAction("get") })
+                if (ui.error != null) TextLink(stringResource(R.string.dogs_check_again), { onAction("get") })
             }
-        } }, confirmButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("닫기") } })
+        } }, confirmButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text(stringResource(R.string.dogs_close)) } })
     confirmation?.let { action -> AlertDialog(onDismissRequest = { confirmation = null }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text(if (action == "rotate") "새 코드를 발급할까요?" else "초대 코드를 취소할까요?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("기존 코드는 사용할 수 없게 돼요. 이미 가입한 가족은 유지돼요.", style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = { TextButton(onClick = { confirmation = null; onAction(action) }) { Text("확인") } },
-        dismissButton = { TextButton(onClick = { confirmation = null }) { Text("취소") } }) }
+        title = { Text(if (action == "rotate") stringResource(R.string.dogs_create_a_new_code) else stringResource(R.string.dogs_revoke_this_code), style = MaterialTheme.typography.titleLarge) },
+        text = { Text(stringResource(R.string.dogs_the_old_code_will_stop_working_current), style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = { TextButton(onClick = { confirmation = null; onAction(action) }) { Text(stringResource(R.string.dogs_confirm)) } },
+        dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(R.string.dogs_cancel)) } }) }
 }
