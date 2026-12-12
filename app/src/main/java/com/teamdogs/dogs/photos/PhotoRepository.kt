@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.photos
 
+import com.teamdogs.dogs.localized
 import android.content.Context
 import android.net.Uri
 import com.google.firebase.auth.FirebaseAuth
@@ -38,7 +39,7 @@ class FirebasePhotoRepository(
     private val draftDir = File(context.noBackupFilesDir,"photo_uploads/$uid/$groupId").apply { mkdirs() }
     private val cache = File(context.cacheDir,"group_photos/$uid/$groupId/${UUID.randomUUID()}").apply { mkdirs() }
     @Volatile private var closed = false
-    private fun active() { check(!closed && auth.currentUser?.uid == uid) { "로그인 상태가 변경됐어요." } }
+    private fun active() { check(!closed && auth.currentUser?.uid == uid) { localized("로그인 상태가 변경됐어요.", "Your sign-in status changed.") } }
     override suspend fun list(filter: String?, cursor: DocumentSnapshot?, limit: Long): PhotoPage {
         active()
         var query: Query = collection.whereEqualTo("status","ready")
@@ -50,11 +51,11 @@ class FirebasePhotoRepository(
         return PhotoPage(result.documents.mapNotNull { it.toObject(Photo::class.java) },result.documents.lastOrNull(),result.size().toLong()==limit)
     }
     override suspend fun prepare(uri: Uri, dogId: String?): PhotoDraft = withContext(Dispatchers.IO) {
-        active(); check(pending()==null) { "먼저 이전 업로드를 완료하거나 취소해 주세요." }
+        active(); check(pending()==null) { localized("먼저 이전 업로드를 완료하거나 취소해 주세요.", "Finish or cancel your last upload first.") }
         val id=UUID.randomUUID().toString()
         val imported=File(importLocalPhoto(context,uri,"upload_$uid"))
         try {
-            require(imported.length() in 1..5L*1024*1024) { "사진 용량이 너무 커요. 다른 사진을 선택해 주세요." }
+            require(imported.length() in 1..5L*1024*1024) { localized("사진 용량이 너무 커요. 다른 사진을 선택해 주세요.", "Photo too large. Choose a different photo.") }
             val image=File(draftDir,"$id.jpg"); imported.copyTo(image,overwrite=true)
             val json=JSONObject().put("id",id).put("dogId",dogId ?: JSONObject.NULL)
             File(draftDir,"pending.tmp").writeText(json.toString())
@@ -81,7 +82,7 @@ class FirebasePhotoRepository(
             // The server checks staging existence; missing-object metadata reads can return 403 in production.
             val exists=result["upload_exists"] == true
             if(!exists) {
-                require(draft.file.isFile) { "선택한 사진 파일이 없어요. 취소 후 다시 선택해 주세요." }
+                require(draft.file.isFile) { localized("선택한 사진 파일이 없어요. 취소 후 다시 선택해 주세요.", "Photo not found. Cancel and select it again.") }
                 val task=ref.putFile(Uri.fromFile(draft.file),StorageMetadata.Builder().setContentType("image/jpeg").build())
                 task.addOnProgressListener { progress((it.bytesTransferred.toFloat()/it.totalByteCount.coerceAtLeast(1))*0.9f) }
                 try { task.awaitGroup() } catch(e: CancellationException) { task.cancel(); throw e }

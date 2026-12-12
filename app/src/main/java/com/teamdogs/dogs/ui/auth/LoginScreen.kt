@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.ui.auth
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +45,7 @@ fun LoginScreen(
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
-                if (subPage) BackTopBar(if (state.page == AuthPage.SIGN_UP) "회원가입" else "비밀번호 찾기",
+                if (subPage) BackTopBar(if (state.page == AuthPage.SIGN_UP) stringResource(R.string.dogs_sign_up) else stringResource(R.string.dogs_forgot_password_611),
                     onBack = { onNavigate(AuthPage.LOGIN) }, enabled = !state.isLoading)
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -53,9 +56,9 @@ fun LoginScreen(
                         verify -> VerificationContent(state, onSignOut, onResendVerification, onCheckVerification)
                         state.signupComplete && state.user != null -> SignupCompleteContent(state, onContinueAfterSignup)
                         state.user != null -> {
-                            Headline("로그인 완료", "${state.user.name}님, 반가워요!")
+                            Headline(stringResource(R.string.dogs_signed_in), localized("${state.user.name}님, 반가워요!", "Welcome, ${state.user.name}!"))
                             Text(state.user.email, style = MaterialTheme.typography.bodyMedium)
-                            PrimaryButton("로그아웃", onSignOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+                            PrimaryButton(stringResource(R.string.dogs_sign_out), onSignOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
                         }
                         else -> key(state.page) {
                             when (state.page) {
@@ -68,7 +71,7 @@ fun LoginScreen(
                     if (state.isLoading) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("처리 중이에요…", style = MaterialTheme.typography.bodySmall)
+                            Text(localized("처리 중이에요…", "Working…"), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     state.message?.let {
@@ -109,26 +112,26 @@ private fun LoginContent(state: AuthUiState, google: () -> Unit, emailLogin: (St
     Text("dogs", style = MaterialTheme.typography.displaySmall)
     RailMotif(Modifier.width(240.dp), filled = 3)
     Spacer(Modifier.height(4.dp))
-    Headline("밥 줬는지, 산책 갔는지\n이제 묻지 않아도 돼요", "가족이 함께 돌본 기록이 한곳에 남아요.")
+    Headline(stringResource(R.string.dogs_meals_and_walks_nall_in_one_place), stringResource(R.string.dogs_see_what_your_family_has_done_today))
     Spacer(Modifier.height(4.dp))
-    DogsTextField("이메일", email, { email = it }, fieldModifier = Modifier.testTag("loginEmail"),
+    DogsTextField(stringResource(R.string.dogs_email), email, { email = it }, fieldModifier = Modifier.testTag("loginEmail"),
         enabled = !state.isLoading, email = true)
-    DogsTextField("비밀번호", password, { password = it }, fieldModifier = Modifier.testTag("loginPassword"),
+    DogsTextField(stringResource(R.string.dogs_password), password, { password = it }, fieldModifier = Modifier.testTag("loginPassword"),
         enabled = !state.isLoading, password = true)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextLink("비밀번호를 잊으셨나요?", { navigate(AuthPage.RESET_PASSWORD) }, enabled = !state.isLoading)
+        TextLink(stringResource(R.string.dogs_forgot_password), { navigate(AuthPage.RESET_PASSWORD) }, enabled = !state.isLoading)
     }
-    PrimaryButton("로그인", { emailLogin(email, password) }, Modifier.fillMaxWidth(),
+    PrimaryButton(stringResource(R.string.dogs_sign_in), { emailLogin(email, password) }, Modifier.fillMaxWidth(),
         enabled = !state.isLoading && AuthValidation.email(email) && password.isNotEmpty())
-    SecondaryButton("Google로 로그인", google, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    SecondaryButton(stringResource(R.string.dogs_sign_in_with_google), google, Modifier.fillMaxWidth(), enabled = !state.isLoading)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
-        Text("처음이신가요?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.dogs_new_here), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = { navigate(AuthPage.SIGN_UP) }, enabled = !state.isLoading, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("회원가입", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.dogs_sign_up), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
-    if (preview != null) TextLink("샘플로 둘러보기", preview, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    if (preview != null) TextLink(stringResource(R.string.dogs_try_the_demo), preview, Modifier.fillMaxWidth(), enabled = !state.isLoading)
 }
 
 @Composable
@@ -140,25 +143,25 @@ private fun SignUpContent(state: AuthUiState, submit: (String, String, String, S
     var attempted by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val validationError = AuthValidation.registrationError(name, email, password, confirmation)
-    StepLabel(1, "정보 입력")
-    DogsTextField("이름", name, { name = it }, fieldModifier = Modifier.testTag("signupName"), enabled = !state.isLoading,
-        isError = attempted && name.trim().length !in 1..20, helper = "그룹 멤버에게 이렇게 보여요")
-    DogsTextField("이메일", email, { email = it }, fieldModifier = Modifier.testTag("signupEmail"), enabled = !state.isLoading,
+    StepLabel(1, stringResource(R.string.dogs_your_details))
+    DogsTextField(stringResource(R.string.dogs_name), name, { name = it }, fieldModifier = Modifier.testTag("signupName"), enabled = !state.isLoading,
+        isError = attempted && name.trim().length !in 1..20, helper = stringResource(R.string.dogs_this_is_how_others_see_you))
+    DogsTextField(stringResource(R.string.dogs_email), email, { email = it }, fieldModifier = Modifier.testTag("signupEmail"), enabled = !state.isLoading,
         email = true, isError = attempted && !AuthValidation.email(email))
     val weak = password.isNotEmpty() && !AuthValidation.password(password)
-    DogsTextField("비밀번호", password, { password = it }, fieldModifier = Modifier.testTag("signupPassword"),
+    DogsTextField(stringResource(R.string.dogs_password), password, { password = it }, fieldModifier = Modifier.testTag("signupPassword"),
         enabled = !state.isLoading, password = true, isError = (attempted && !AuthValidation.password(password)) || weak)
     PasswordRules(password)
     val mismatch = confirmation.isNotEmpty() && confirmation != password
-    DogsTextField("비밀번호 확인", confirmation, { confirmation = it }, fieldModifier = Modifier.testTag("signupConfirmation"),
-        enabled = !state.isLoading, password = true, error = if (mismatch) "비밀번호가 서로 달라요" else null)
-    Text("입력한 이메일로 인증 링크를 보내드려요. 이메일 인증을 마치면 회원가입이 완료돼요.",
+    DogsTextField(stringResource(R.string.dogs_confirm_password), confirmation, { confirmation = it }, fieldModifier = Modifier.testTag("signupConfirmation"),
+        enabled = !state.isLoading, password = true, error = if (mismatch) stringResource(R.string.dogs_passwords_don_t_match) else null)
+    Text(stringResource(R.string.dogs_we_ll_email_you_a_verification_link),
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     if (attempted && validationError != null) {
         Text(validationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("signupValidationError"))
     }
-    PrimaryButton(if (state.isLoading) "인증 메일 요청 중…" else "인증 메일 보내기", {
+    PrimaryButton(if (state.isLoading) stringResource(R.string.dogs_sending_628) else stringResource(R.string.dogs_send_email), {
         attempted = true
         focusManager.clearFocus()
         if (validationError == null) submit(name, email, password, confirmation)
@@ -168,12 +171,12 @@ private fun SignUpContent(state: AuthUiState, submit: (String, String, String, S
 @Composable
 private fun PasswordRules(password: String) {
     val rules = listOf(
-        "8자 이상" to (password.length in 8..128),
-        "숫자 포함" to password.any { it.isDigit() },
-        "특수문자 포함" to password.any { !it.isLetterOrDigit() && !it.isWhitespace() },
-        "공백 없음" to (password.isNotEmpty() && password.none { it.isWhitespace() }),
+        stringResource(R.string.dogs_8_characters) to (password.length in 8..128),
+        stringResource(R.string.dogs_number) to password.any { it.isDigit() },
+        stringResource(R.string.dogs_symbol) to password.any { !it.isLetterOrDigit() && !it.isWhitespace() },
+        stringResource(R.string.dogs_no_spaces) to (password.isNotEmpty() && password.none { it.isWhitespace() }),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rules.forEach { (label, ok) ->
             val color = if (ok) DogsTheme.colors.done else DogsTheme.colors.textTertiary
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -187,40 +190,40 @@ private fun PasswordRules(password: String) {
 @Composable
 private fun ResetContent(state: AuthUiState, navigate: (AuthPage) -> Unit, reset: (String) -> Unit) {
     var email by rememberSaveable { mutableStateOf("") }
-    Headline("비밀번호를 다시 설정해요", "가입한 이메일로 재설정 링크를 보내드려요. 메일에서 새 비밀번호를 설정한 뒤 로그인해 주세요.")
-    DogsTextField("이메일", email, { email = it }, fieldModifier = Modifier.testTag("resetEmail"),
+    Headline(stringResource(R.string.dogs_reset_password), stringResource(R.string.dogs_we_ll_email_a_reset_link_set))
+    DogsTextField(stringResource(R.string.dogs_email), email, { email = it }, fieldModifier = Modifier.testTag("resetEmail"),
         enabled = !state.isLoading, email = true)
-    PrimaryButton(if (state.resetCooldown > 0) "${state.resetCooldown}초 후 다시 보내기" else "재설정 링크 보내기",
+    PrimaryButton(if (state.resetCooldown > 0) localized("${state.resetCooldown}초 후 다시 보내기", "Resend in ${state.resetCooldown}s") else stringResource(R.string.dogs_send_reset_link),
         { reset(email) }, Modifier.fillMaxWidth(),
         enabled = !state.isLoading && state.resetCooldown == 0 && AuthValidation.email(email))
-    TextLink("로그인으로 돌아가기", { navigate(AuthPage.LOGIN) }, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    TextLink(stringResource(R.string.dogs_back_to_sign_in), { navigate(AuthPage.LOGIN) }, Modifier.fillMaxWidth(), enabled = !state.isLoading)
 }
 
 @Composable
 private fun VerificationContent(state: AuthUiState, signOut: () -> Unit, resend: () -> Unit, check: () -> Unit) {
     Spacer(Modifier.height(24.dp))
-    StepLabel(2, "이메일 인증")
-    Headline("이메일 인증을 완료해 주세요")
+    StepLabel(2, stringResource(R.string.dogs_email_verification))
+    Headline(stringResource(R.string.dogs_verify_your_email))
     Text(state.pendingEmail.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    Text("메일의 인증 링크를 누른 뒤 이 화면으로 돌아와 주세요. 인증이 확인되면 회원가입이 완료돼요.",
+    Text(stringResource(R.string.dogs_open_the_link_in_your_email_then),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    PrimaryButton("인증 여부 확인", check, Modifier.fillMaxWidth(), enabled = !state.isLoading)
-    SecondaryButton(if (state.verificationCooldown > 0) "${state.verificationCooldown}초 후 다시 보내기" else "인증 메일 다시 보내기",
+    PrimaryButton(stringResource(R.string.dogs_check_status), check, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    SecondaryButton(if (state.verificationCooldown > 0) localized("${state.verificationCooldown}초 후 다시 보내기", "Resend in ${state.verificationCooldown}s") else stringResource(R.string.dogs_resend_email),
         resend, Modifier.fillMaxWidth(), enabled = !state.isLoading && state.verificationCooldown == 0)
-    Text("메일이 보이지 않으면 스팸함을 확인해 주세요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-    TextLink("다른 계정으로 로그인", signOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    Text(stringResource(R.string.dogs_check_your_spam_folder_if_you_don), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+    TextLink(stringResource(R.string.dogs_use_another_account), signOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
 }
 
 @Composable
 private fun SignupCompleteContent(state: AuthUiState, continueToApp: () -> Unit) {
     Spacer(Modifier.height(24.dp))
     RailMotif(Modifier.width(200.dp), filled = 5)
-    StepLabel(3, "가입 완료")
-    Headline("가입이 완료됐어요", "이메일 인증을 마쳤어요. DOGS에 오신 것을 환영해요!")
+    StepLabel(3, stringResource(R.string.dogs_all_set))
+    Headline(stringResource(R.string.dogs_account_created), stringResource(R.string.dogs_email_verified_welcome_to_dogs))
     Text(state.user?.email.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    Text("이제 보호자와 반려견 정보를 설정하고 함께 돌봄을 시작해 보세요.",
+    Text(stringResource(R.string.dogs_set_up_your_profile_and_add_your),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    PrimaryButton("돌봄 시작하기", continueToApp, Modifier.fillMaxWidth(), enabled = !state.isLoading)
+    PrimaryButton(stringResource(R.string.dogs_get_started), continueToApp, Modifier.fillMaxWidth(), enabled = !state.isLoading)
 }
 
 @Composable

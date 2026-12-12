@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.auth
 
+import com.teamdogs.dogs.localized
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -64,7 +65,7 @@ class FirebaseAuthRepository(private val auth: FirebaseAuth = FirebaseAuth.getIn
 }
 
 private fun FirebaseUser.session() = AuthSession(
-    SignedInUser(displayName.orEmpty().ifBlank { "보호자" }, email.orEmpty(), uid), isEmailVerified,
+    SignedInUser(displayName.orEmpty().ifBlank { localized("보호자", "Caregiver") }, email.orEmpty(), uid), isEmailVerified,
 )
 
 private suspend fun <T> Task<T>.awaitAuth(): T = suspendCancellableCoroutine { continuation ->

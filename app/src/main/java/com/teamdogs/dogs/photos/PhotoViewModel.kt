@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.photos
 
+import com.teamdogs.dogs.localized
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -65,9 +66,9 @@ class PhotoViewModel(val repository: PhotoRepository) : ViewModel() {
             is StorageException -> e.errorCode==StorageException.ERROR_NOT_AUTHORIZED || e.errorCode==StorageException.ERROR_NOT_AUTHENTICATED
             else -> false
         }
-        val message=if(denied) "그룹 접근 권한이 없어요. 로그인과 그룹 소속을 확인해 주세요." else when(e) {
-            is IllegalArgumentException -> e.message ?: "사진을 확인해 주세요."
-            else -> "사진 작업을 완료하지 못했어요. 연결을 확인하고 다시 시도해 주세요."
+        val message=if(denied) localized("그룹 접근 권한이 없어요. 로그인과 그룹 소속을 확인해 주세요.", "No group access. Check your account and membership.") else when(e) {
+            is IllegalArgumentException -> e.message ?: localized("사진을 확인해 주세요.", "Check the photo.")
+            else -> localized("사진 작업을 완료하지 못했어요. 연결을 확인하고 다시 시도해 주세요.", "Could not finish. Check your connection and try again.")
         }
         mutable.value=mutable.value.copy(loading=false,busy=if(clearBusy) false else mutable.value.busy,error=message,photos=if(denied) emptyList() else mutable.value.photos)
     }

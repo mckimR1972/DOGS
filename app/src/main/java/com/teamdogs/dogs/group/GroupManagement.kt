@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.group
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -53,8 +56,8 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
     }
     private fun failed(e: Exception) {
         val message = when ((e as? FirebaseFunctionsException)?.code) {
-            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "구성원이 변경됐거나 먼저 그룹장 위임이 필요해요. 그룹 정보를 다시 확인해 주세요."
-            FirebaseFunctionsException.Code.PERMISSION_DENIED -> "현재 그룹 소속이나 그룹장 권한이 변경됐어요. 그룹 정보를 다시 확인해 주세요."
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("구성원이 변경됐거나 먼저 그룹장 위임이 필요해요. 그룹 정보를 다시 확인해 주세요.", "Membership changed or you need to transfer ownership first. Check the group details.")
+            FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹 소속이나 그룹장 권한이 변경됐어요. 그룹 정보를 다시 확인해 주세요.", "Your membership or role changed. Check the group details.")
             else -> groupActionError(e)
         }
         mutable.value = GroupManagementState(error = message)
@@ -69,7 +72,7 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
     var confirm by remember { mutableStateOf<String?>(null) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("그룹 관리", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(stringResource(R.string.dogs_manage_group), style = MaterialTheme.typography.titleLarge) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(snapshot.group.name, style = MaterialTheme.typography.titleMedium)
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
@@ -77,12 +80,12 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
             ui.error?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 // Membership is watched live; this is only a way out when a failed change left it uncertain.
-                TextLink("그룹 정보 다시 확인", onRefresh, enabled = !ui.busy)
+                TextLink(stringResource(R.string.dogs_refresh_group), onRefresh, enabled = !ui.busy)
             }
             if (isLeader && others.isNotEmpty()) {
                 ListDivider()
-                Text("그룹장 위임", style = MaterialTheme.typography.titleSmall)
-                Text("위임 후에는 일반 멤버가 돼요. 기존 초대 코드는 취소돼요.", style = MaterialTheme.typography.bodyMedium, color = quiet)
+                Text(stringResource(R.string.dogs_transfer_ownership_198), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.dogs_you_ll_become_a_member_the_current), style = MaterialTheme.typography.bodyMedium, color = quiet)
                 Column {
                     others.forEach { member ->
                         val chosen = selected == member.user_id
@@ -95,32 +98,32 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
                         }
                     }
                 }
-                PrimaryButton("선택한 가족에게 위임", { confirm = "transfer" }, Modifier.fillMaxWidth(),
+                PrimaryButton(stringResource(R.string.dogs_transfer_to_selected_member), { confirm = "transfer" }, Modifier.fillMaxWidth(),
                     enabled = !ui.busy && others.any { it.user_id == selected })
-                Text("탈퇴하려면 먼저 다른 멤버에게 그룹장을 위임해 주세요.", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.dogs_transfer_ownership_to_another_member_before_leaving), style = MaterialTheme.typography.bodySmall,
                     color = DogsTheme.colors.textTertiary)
             }
             ListDivider()
-            Text(if (lastLeader) "현재 그룹의 마지막 멤버예요. 탈퇴하면 그룹이 종료되고, 그룹의 사진과 돌봄 기록을 앱에서 다시 볼 수 없어요."
-                else "탈퇴해도 가족과 공유한 사진·돌봄 기록은 그룹에 남아요. 다시 참여하려면 새 초대 절차가 필요해요.",
+            Text(if (lastLeader) stringResource(R.string.dogs_you_re_the_last_member_leaving_closes)
+                else stringResource(R.string.dogs_shared_photos_and_care_logs_stay_in),
                 style = MaterialTheme.typography.bodyMedium, color = quiet)
-            SecondaryButton("그룹 탈퇴", { confirm = "leave" }, Modifier.fillMaxWidth(), enabled = !ui.busy && (!isLeader || lastLeader),
+            SecondaryButton(stringResource(R.string.dogs_leave_group), { confirm = "leave" }, Modifier.fillMaxWidth(), enabled = !ui.busy && (!isLeader || lastLeader),
                 contentColor = MaterialTheme.colorScheme.error)
-        } }, confirmButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("닫기") } })
+        } }, confirmButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text(stringResource(R.string.dogs_close)) } })
     confirm?.let { action ->
         AlertDialog(onDismissRequest = { if (!ui.busy) confirm = null }, containerColor = MaterialTheme.colorScheme.background,
-            title = { Text(if (action == "transfer") "그룹장을 위임할까요?" else "그룹에서 탈퇴할까요?", style = MaterialTheme.typography.titleLarge) },
+            title = { Text(if (action == "transfer") stringResource(R.string.dogs_transfer_ownership) else stringResource(R.string.dogs_leave_this_group), style = MaterialTheme.typography.titleLarge) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (action == "transfer") "${selected?.let(snapshot::memberName)}님이 그룹장이 되고 나는 일반 멤버가 돼요. 기존 초대 코드는 사용할 수 없게 돼요."
-                    else if (lastLeader) "마지막 멤버가 탈퇴하면 그룹이 종료돼요. 이후 이 그룹의 사진과 돌봄 기록을 앱에서 다시 볼 수 없어요."
-                    else "탈퇴하면 그룹의 사진과 돌봄 기록을 볼 수 없어요. 내가 올린 자료는 그룹에 남아요.", style = MaterialTheme.typography.bodyMedium)
+                Text(if (action == "transfer") localized("${selected?.let(snapshot::memberName)}님이 그룹장이 되고 나는 일반 멤버가 돼요. 기존 초대 코드는 사용할 수 없게 돼요.", "${selected?.let(snapshot::memberName)} will become the owner. You’ll become a member and the invite code will expire.")
+                    else if (lastLeader) stringResource(R.string.dogs_when_the_last_member_leaves_the_group)
+                    else stringResource(R.string.dogs_you_ll_lose_access_to_group_photos), style = MaterialTheme.typography.bodyMedium)
                 ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                     trackColor = DogsTheme.colors.divider)
             } },
             confirmButton = { TextButton(onClick = { onChange(action, if (action == "transfer") selected else null, action == "leave" && lastLeader) }, enabled = !ui.busy) {
-                Text(if (action == "transfer") "위임하기" else "탈퇴하기",
+                Text(if (action == "transfer") stringResource(R.string.dogs_transfer) else stringResource(R.string.dogs_leave),
                     color = if (action == "leave" && !ui.busy) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
-            } }, dismissButton = { TextButton(onClick = { confirm = null }, enabled = !ui.busy) { Text("취소") } })
+            } }, dismissButton = { TextButton(onClick = { confirm = null }, enabled = !ui.busy) { Text(stringResource(R.string.dogs_cancel)) } })
     }
 }

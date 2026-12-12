@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.group
 
+import com.teamdogs.dogs.localized
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.*
 import com.google.firebase.functions.FirebaseFunctions
@@ -60,8 +61,8 @@ class FirestoreGroupRepository(private val account: SignedInUser,
     override suspend fun load(): GroupSnapshot? {
         val userDoc = userRef.get(Source.SERVER).awaitGroup()
         if (userDoc.exists()) {
-            val user = userDoc.toObject(User::class.java) ?: error("사용자 정보를 읽지 못했어요.")
-            check(user.schema_version == 2L) { "지원하지 않는 사용자 데이터 버전이에요." }
+            val user = userDoc.toObject(User::class.java) ?: error(localized("사용자 정보를 읽지 못했어요.", "Could not read your profile."))
+            check(user.schema_version == 2L) { localized("지원하지 않는 사용자 데이터 버전이에요.", "Unsupported user data version.") }
             return user.active_group_id?.let { readGroup(user, it) }
         }
         return null
@@ -69,9 +70,9 @@ class FirestoreGroupRepository(private val account: SignedInUser,
 
     private suspend fun readGroup(user: User, gid: String): GroupSnapshot {
         val ref = groupRef(gid)
-        val group = ref.get(Source.SERVER).awaitGroup().toObject(Group::class.java) ?: error("그룹을 찾을 수 없어요.")
+        val group = ref.get(Source.SERVER).awaitGroup().toObject(Group::class.java) ?: error(localized("그룹을 찾을 수 없어요.", "Group not found."))
         val members = ref.collection("members").get(Source.SERVER).awaitGroup().toObjects(GroupMember::class.java)
-        check(members.any { it.user_id == account.uid }) { "그룹에 속해 있지 않아요." }
+        check(members.any { it.user_id == account.uid }) { localized("그룹에 속해 있지 않아요.", "You’re not in a group.") }
         val dogs = ref.collection("dogs").get(Source.SERVER).awaitGroup().toObjects(Dog::class.java)
         val todos = ref.collection("todos").get(Source.SERVER).awaitGroup().toObjects(Todo::class.java)
         val formerMembers = ref.collection("formerMembers").get(Source.SERVER).awaitGroup().toObjects(FormerGroupMember::class.java)
@@ -87,7 +88,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             "pets" to state.pets.map { mapOf("id" to it.id, "name" to it.name) },
             "tasks" to state.tasks.map { mapOf("id" to it.id, "petId" to it.petId, "title" to it.title, "time" to it.time, "note" to it.note) })
         functions.getHttpsCallable("createCareGroup").call(data).awaitGroup()
-        return load() ?: error("그룹 저장 후 다시 확인해 주세요.")
+        return load() ?: error(localized("그룹 저장 후 다시 확인해 주세요.", "Save the group and check again."))
     }
 
     override suspend fun updateUser(user: User) {
@@ -178,7 +179,7 @@ class FirestoreGroupRepository(private val account: SignedInUser,
             val old = tx.get(ref)
             if (old.exists()) {
                 val existing = old.toObject(CareRecord::class.java)!!
-                check(existing.copy(created_at = null) == record.copy(created_at = null)) { "다른 기록 ID예요." }
+                check(existing.copy(created_at = null) == record.copy(created_at = null)) { localized("다른 기록 ID예요.", "Record IDs don’t match.") }
             } else tx.set(ref, mapOf("id" to record.id, "group_id" to record.group_id, "title" to record.title,
                 "dog_id" to record.dog_id, "done_by" to account.uid, "done_at" to record.done_at,
                 "created_at" to FieldValue.serverTimestamp()))
@@ -213,23 +214,23 @@ class FirestoreGroupRepository(private val account: SignedInUser,
 /** An error whose message is already written for the user. */
 class UserFacingException(message: String, cause: Throwable? = null) : Exception(message, cause)
 fun profileError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
-    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> "현재 그룹 구성원만 바꿀 수 있어요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND -> "삭제된 반려견이에요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "사진이나 이름을 다시 확인해 주세요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
-    else -> "프로필을 저장하지 못했어요. 다시 시도해 주세요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹 구성원만 바꿀 수 있어요.", "Only current members can make changes.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND -> localized("삭제된 반려견이에요.", "This dog was removed.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.INVALID_ARGUMENT -> localized("사진이나 이름을 다시 확인해 주세요.", "Check the photo and name.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
+    else -> localized("프로필을 저장하지 못했어요. 다시 시도해 주세요.", "Could not save your profile. Try again.")
 }
 fun dogDeleteError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
-    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> "그룹장만 반려견을 삭제할 수 있어요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION -> "마지막 반려견은 삭제할 수 없어요. 다른 반려견을 먼저 추가해 주세요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "시도가 너무 많아요. 잠시 후 다시 시도해 주세요."
-    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
-    else -> "반려견을 삭제하지 못했어요. 새로고침 후 다시 시도해 주세요."
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("그룹장만 반려견을 삭제할 수 있어요.", "Only the owner can remove a dog.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("마지막 반려견은 삭제할 수 없어요. 다른 반려견을 먼저 추가해 주세요.", "Add another dog before removing the last one.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> localized("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
+    else -> localized("반려견을 삭제하지 못했어요. 새로고침 후 다시 시도해 주세요.", "Could not remove the dog. Refresh and try again.")
 }
 
 internal suspend fun <T> Task<T>.awaitGroup(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { if (continuation.isActive) {
         if (it.isSuccessful) continuation.resume(it.result)
-        else continuation.resumeWithException(it.exception ?: IllegalStateException("요청이 취소됐어요."))
+        else continuation.resumeWithException(it.exception ?: IllegalStateException(localized("요청이 취소됐어요.", "Request canceled.")))
     } }
 }

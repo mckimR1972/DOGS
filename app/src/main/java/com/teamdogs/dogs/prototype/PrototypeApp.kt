@@ -1,5 +1,9 @@
 package com.teamdogs.dogs.prototype
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.AppLanguage
 import com.teamdogs.dogs.group.GroupSnapshot
 import com.teamdogs.dogs.group.memberName
 import android.graphics.BitmapFactory
@@ -41,7 +45,6 @@ import java.time.LocalTime
 import com.teamdogs.dogs.tips.tipOfTheDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val TwoColumnWidth = 600.dp
 
@@ -86,7 +89,9 @@ fun PrototypeApp(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val state = controller.state
+    val state = if (demo && suppliedController == null) remember(controller.state, AppLanguage.english) {
+        controller.state.localizedDemo()
+    } else controller.state
     val toggleTask: (String) -> Unit = { id ->
         if (!cloudBusy) {
             if (onSetTaskCompleted != null) state.tasks.find { it.id == id }?.let { onSetTaskCompleted(id, !it.done) }
@@ -115,10 +120,10 @@ fun PrototypeApp(
         if (uri != null) scope.launch {
             importing = true
             try {
-                val pet = activePet.ifBlank { state.pets.firstOrNull()?.id ?: error("반려견을 먼저 등록해 주세요.") }
+                val pet = activePet.ifBlank { state.pets.firstOrNull()?.id ?: error(localized("반려견을 먼저 등록해 주세요.", "Add a dog first.")) }
                 controller.addPhoto(importLocalPhoto(context, uri, accountKey), pet)
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { info = "사진을 가져오지 못했어요. 다른 사진으로 다시 시도해 주세요." }
+            catch (_: Exception) { info = localized("사진을 가져오지 못했어요. 다른 사진으로 다시 시도해 주세요.", "Could not import the photo. Try another one.") }
             finally { importing = false }
         }
     }
@@ -143,9 +148,9 @@ fun PrototypeApp(
     val petName = { id: String -> state.pets.firstOrNull { it.id == id }?.name }
     val isLate = { task: CareTask -> !task.done && (parseMinutes(task.time)?.let { it < nowMinutes } ?: false) }
     val subtitle = when {
-        demo -> "샘플 체험"
-        cloudGroup != null -> "${cloudGroup.members.size}명"
-        else -> "이 기기에만 저장"
+        demo -> stringResource(R.string.dogs_demo_401)
+        cloudGroup != null -> localized("${cloudGroup.members.size}명", "Members: ${cloudGroup.members.size}")
+        else -> stringResource(R.string.dogs_on_this_device)
     }
     val showPetFilters = tab != 3 && !(tab == 2 && albumContent != null)
 
@@ -153,7 +158,7 @@ fun PrototypeApp(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 0.dp) {
-                listOf("홈" to DogsIcons.Home, "할 일" to DogsIcons.Todo, "사진첩" to DogsIcons.Photo, "그룹" to DogsIcons.Group)
+                listOf(localized("홈", "Home") to DogsIcons.Home, localized("할 일", "Tasks") to DogsIcons.Todo, localized("사진첩", "Photos") to DogsIcons.Photo, localized("그룹", "Group") to DogsIcons.Group)
                     .forEachIndexed { index, (label, icon) ->
                         NavigationBarItem(selected = tab == index, onClick = { tab = index },
                             icon = { Icon(icon, null) }, label = { Text(label, style = MaterialTheme.typography.labelSmall) },
@@ -170,22 +175,22 @@ fun PrototypeApp(
         floatingActionButton = {
             when {
                 tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo() else addTask = true } },
-                    icon = { Icon(DogsIcons.Plus, null) }, text = { Text("할 일 추가", style = MaterialTheme.typography.labelLarge) },
+                    icon = { Icon(DogsIcons.Plus, stringResource(R.string.dogs_add_task)) }, text = { Text(stringResource(R.string.dogs_add_task), style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                 tab == 2 && albumContent == null -> ExtendedFloatingActionButton(onClick = {
                     if (!importing) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, icon = { Icon(DogsIcons.Plus, null) },
-                    text = { Text(if (importing) "가져오는 중" else "사진 올리기", style = MaterialTheme.typography.labelLarge) },
+                }, icon = { Icon(DogsIcons.Plus, stringResource(if (importing) R.string.dogs_loading else R.string.dogs_add_photo)) },
+                    text = { Text(if (importing) stringResource(R.string.dogs_loading) else stringResource(R.string.dogs_add_photo), style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
             }
         },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
-            TabTopBar(if (tab == 0) state.groupName else listOf("홈", "할 일", "사진첩", "그룹")[tab],
+            TabTopBar(if (tab == 0) state.groupName else listOf(localized("홈", "Home"), localized("할 일", "Tasks"), localized("사진첩", "Photos"), localized("그룹", "Group"))[tab],
                 subtitle = if (tab == 0) subtitle else null) {
-                onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, "새로고침", it, enabled = !cloudBusy) }
-                BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)"테스트 알림 보내기" else "알림함", onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
-                Box(Modifier.testTag("open-settings")) { BadgeIconButton(DogsIcons.Settings, "설정", { showSettings = true }) }
+                onRefresh?.let { BadgeIconButton(DogsIcons.Refresh, stringResource(R.string.dogs_refresh), it, enabled = !cloudBusy) }
+                BadgeIconButton(DogsIcons.Bell, if(onOpenNotifications==null)stringResource(R.string.dogs_send_test) else stringResource(R.string.dogs_inbox), onOpenNotifications ?: onTestNotification, dot=unreadNotifications>0)
+                Box(Modifier.testTag("open-settings")) { BadgeIconButton(DogsIcons.Settings, stringResource(R.string.dogs_settings), { showSettings = true }) }
             }
             if (showPetFilters) PetFilters(state.pets, activePet) { selectedPet = it }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -202,8 +207,8 @@ fun PrototypeApp(
                         pendingChangeCount = pendingChangeCount, onRequestCare = onRequestCare)
                     2 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         if (albumContent != null) albumContent() else {
-                            Text("우리의 사진첩", style = MaterialTheme.typography.titleMedium)
-                            Text("선택한 사진은 이 기기에만 저장돼요. 전체 필터에서는 첫 번째 반려견의 사진으로 추가돼요.",
+                            Text(stringResource(R.string.dogs_family_album), style = MaterialTheme.typography.titleMedium)
+                            Text(localized("선택한 사진은 이 기기에만 저장돼요. 전체 필터에서는 첫 번째 반려견의 사진으로 추가돼요.", "Photos stay on this device. With All selected, photos go to the first dog."),
                                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                             PhotoGrid(photos, state.pets, demo, onClick = { detailPhoto = it })
                         }
@@ -212,7 +217,7 @@ fun PrototypeApp(
                     3 -> ScrollColumn(Modifier.widthIn(max = 720.dp).align(Alignment.TopCenter)) {
                         GroupTab(state, demo, cloudGroup, isLeader, notificationsEnabled, onRequestNotifications,
                             onTestNotification, onEditDog, controller, onExit,
-                            onInvite = onInvite ?: { info = "샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요." },
+                            onInvite = onInvite ?: { info = localized("샘플 화면이에요. 로그인 후 가족을 초대할 수 있어요.", "You’re in demo mode. Sign in to invite family.") },
                             onManageGroup = onManageGroup, busy = cloudBusy, pushSettingsContent = pushSettingsContent, onAddDog = onAddDog,
                             onEditProfile = onEditProfile, memberPhoto = memberPhoto, onOpenCareRequests = onOpenCareRequests)
                     }
@@ -221,10 +226,10 @@ fun PrototypeApp(
         }
     }
     if (addTask) AddTaskDialog(state.pets, onDismiss = { addTask = false }, onAdd = onCreateTask ?: controller::addTask)
-    info?.let { message -> AlertDialog(onDismissRequest = { info = null }, title = { Text("안내") },
-        text = { Text(message) }, confirmButton = { TextButton(onClick = { info = null }) { Text("확인") } }) }
-    detailPhoto?.let { photo -> PhotoViewer(petName(photo.petId) ?: "사진", onClose = { detailPhoto = null }) {
-        LocalPhoto(photo.path, "선택한 사진", Modifier.fillMaxWidth().aspectRatio(1f), ContentScale.Fit)
+    info?.let { message -> AlertDialog(onDismissRequest = { info = null }, title = { Text(stringResource(R.string.dogs_note)) },
+        text = { Text(message) }, confirmButton = { TextButton(onClick = { info = null }) { Text(stringResource(R.string.dogs_confirm)) } }) }
+    detailPhoto?.let { photo -> PhotoViewer(petName(photo.petId) ?: stringResource(R.string.dogs_photo), onClose = { detailPhoto = null }) {
+        LocalPhoto(photo.path, stringResource(R.string.dogs_selected_photo), Modifier.fillMaxWidth().aspectRatio(1f), ContentScale.Fit)
     } }
 }
 
@@ -247,10 +252,10 @@ private fun HomeTab(
     canCreateTodo: Boolean, groupHasTodos: Boolean,
 ) {
     // `tasks` is already narrowed to the selected dog; the wording below names that dog (see HomeCopy.kt).
-    val filterName = if (selectedPet.isBlank()) null else petName(selectedPet) ?: "선택한 반려견"
+    val filterName = if (selectedPet.isBlank()) null else petName(selectedPet) ?: stringResource(R.string.dogs_selected_dog)
     val next = tasks.firstOrNull { !it.done }
     val summary: @Composable ColumnScope.() -> Unit = {
-        Text(LocalDate.now(zone).format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)),
+        Text(LocalDate.now(zone).format(DateTimeFormatter.ofPattern(localized("M월 d일 EEEE", "EEEE, MMM d"), AppLanguage.locale)),
             style = MaterialTheme.typography.labelMedium, color = DogsTheme.colors.textTertiary)
         Text(homeHeadline(tasks.size, tasks.count { it.done }, filterName),
             style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("care-progress"))
@@ -265,13 +270,13 @@ private fun HomeTab(
         }
         receivedRequestsContent?.invoke()
         if (demo && state.requestAnswer.isBlank()) {
-            SectionHeader("받은 요청")
+            SectionHeader(stringResource(R.string.dogs_received))
             Banner(icon = DogsIcons.Hand) {
-                Text("지훈님의 부탁 (샘플)", style = MaterialTheme.typography.labelLarge)
-                Text("오늘 야근이라 늦어요. 저녁 산책 부탁해요!", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InverseButton("제가 할게요", { controller.answer("샘플 요청을 수락했어요.") })
-                    SecondaryButton("어려워요", { controller.answer("샘플 요청을 거절했어요.") }, height = 40.dp)
+                Text(localized("지훈님의 부탁 (샘플)", "From Jihun (demo)"), style = MaterialTheme.typography.labelLarge)
+                Text(localized("오늘 야근이라 늦어요. 저녁 산책 부탁해요!", "I’m working late today. Can you take the dog out tonight?"), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InverseButton(stringResource(R.string.dogs_accept), { controller.answer(localized("샘플 요청을 수락했어요.", "Demo request accepted.")) })
+                    SecondaryButton(stringResource(R.string.dogs_decline), { controller.answer(localized("샘플 요청을 거절했어요.", "Demo request declined.")) }, height = 40.dp)
                 }
             }
         }
@@ -282,7 +287,7 @@ private fun HomeTab(
     val details: @Composable ColumnScope.() -> Unit = {
         // The first unfinished task is already the "지금 할 일" card, so this list starts with the one after it.
         val remaining = tasks.filter { !it.done && it.id != next?.id }
-        SectionHeader("남은 일", count = remaining.size, action = "전체 일정", onAction = onOpenTodo)
+        SectionHeader(stringResource(R.string.dogs_up_next), count = remaining.size, action = stringResource(R.string.dogs_schedule), onAction = onOpenTodo)
         if (remaining.isEmpty()) Text(homeNothingLeft(next != null, filterName), Modifier.testTag("home-nothing-left"),
             style = MaterialTheme.typography.bodyMedium, color = DogsTheme.colors.textTertiary)
         remaining.take(3).forEachIndexed { i, task ->
@@ -291,7 +296,7 @@ private fun HomeTab(
         }
         if (careHistoryContent != null) careHistoryContent(selectedPet, true) else {
             val done = tasks.filter { it.done }
-            SectionHeader("완료", count = done.size)
+            SectionHeader(stringResource(R.string.dogs_done), count = done.size)
             done.forEachIndexed { i, task ->
                 if (i > 0) ListDivider()
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
@@ -300,11 +305,11 @@ private fun HomeTab(
                         Icon(DogsIcons.Check, null, Modifier.size(14.dp), tint = DogsTheme.colors.onDoneContainer)
                     }
                     Text(task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
-                    Text(task.time.ifBlank { "시간 미정" }, style = MaterialTheme.typography.labelMedium, color = DogsTheme.colors.textTertiary)
+                    Text(task.time.ifBlank { stringResource(R.string.dogs_anytime) }, style = MaterialTheme.typography.labelMedium, color = DogsTheme.colors.textTertiary)
                 }
             }
         }
-        SectionHeader("최근 사진", action = "사진첩", onAction = onOpenPhotos)
+        SectionHeader(stringResource(R.string.dogs_recent_photos), action = localized("사진첩", "Photos"), onAction = onOpenPhotos)
         if (recentPhotosContent != null) recentPhotosContent(selectedPet, onOpenPhotos)
         else PhotoGrid(photos.take(3), state.pets, demo, onClick = onPhoto)
         ListDivider(Modifier.padding(top = 12.dp))
@@ -315,13 +320,13 @@ private fun HomeTab(
             Icon(DogsIcons.Bulb, null, tint = DogsTheme.colors.done)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("오늘의 건강 팁", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
-                    TextLink("다른 팁", { tipOffset++ }, Modifier.testTag("next-tip"))
+                    Text(stringResource(R.string.dogs_daily_health_tip), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp))
+                    TextLink(stringResource(R.string.dogs_next_tip), { tipOffset++ }, Modifier.testTag("next-tip"))
                 }
                 Text(tip.text, Modifier.testTag("health-tip"), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // The "consult a vet" notice lives in Settings → 앱 정보 to keep this card short.
-                Text("출처 · ${tip.source}", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
+                Text(localized("출처 · ${tip.source}", "Source · ${tip.source}"), style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -340,9 +345,9 @@ private fun NextTaskCard(task: CareTask, pet: String?, late: Boolean, nowMinutes
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val minutes = parseMinutes(task.time)
                 val label = when {
-                    minutes == null -> "시간 미정"
-                    late -> "${task.time} 예정, ${nowMinutes - minutes}분 지났어요"
-                    else -> "${task.time} 예정"
+                    minutes == null -> stringResource(R.string.dogs_anytime)
+                    late -> localized("${task.time} 예정, ${nowMinutes - minutes}분 지났어요", "Due ${task.time} · ${nowMinutes - minutes} min late")
+                    else -> localized("${task.time} 예정", "Due ${task.time}")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(DogsIcons.Clock, null, Modifier.size(16.dp), tint = if (late) c.attention else MaterialTheme.colorScheme.primary)
@@ -356,9 +361,9 @@ private fun NextTaskCard(task: CareTask, pet: String?, late: Boolean, nowMinutes
             if (pet != null) DogAvatar(pet, task.petId, 44.dp)
         }
         Spacer(Modifier.height(18.dp))
-        PrimaryButton("완료했어요", onDone, Modifier.fillMaxWidth().testTag("complete-next"), icon = DogsIcons.Check)
+        PrimaryButton(stringResource(R.string.dogs_done_431), onDone, Modifier.fillMaxWidth().testTag("complete-next"), icon = DogsIcons.Check)
         Spacer(Modifier.height(12.dp))
-        Text(if (cloud) "완료 취소는 완료한 사람 또는 그룹장이 할 수 있어요." else "완료 표시는 할 일 탭에서 되돌릴 수 있어요.",
+        Text(if (cloud) stringResource(R.string.dogs_only_the_person_who_completed_it_or) else stringResource(R.string.dogs_undo_completion_in_tasks),
             style = MaterialTheme.typography.bodySmall, color = c.textTertiary, modifier = Modifier.fillMaxWidth())
     }
 }
@@ -374,25 +379,25 @@ private fun TodoTab(
     onProposeTodo: (() -> Unit)?, onReviewChanges: (() -> Unit)?, pendingChangeCount: Int, onRequestCare: ((String) -> Unit)?,
 ) {
     val list: @Composable ColumnScope.() -> Unit = {
-        Text("${tasks.count { it.done }} / ${tasks.size} 완료", style = MaterialTheme.typography.labelLarge,
+        Text(localized("${tasks.count { it.done }} / ${tasks.size} 완료", "${tasks.count { it.done }} / ${tasks.size} done"), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
-        onManageTodos?.let { TextLink("일정 관리", it, enabled = !busy, trailing = DogsIcons.ChevronRight) }
-        onProposeTodo?.let { TextLink("변경 제안하기", it, Modifier.testTag("todo-propose"), enabled = !busy, trailing = DogsIcons.ChevronRight) }
-        onReviewChanges?.let { TextLink((if(isLeader) "제안 검토" else "내 제안") + " ($pendingChangeCount)", it,
+        onManageTodos?.let { TextLink(stringResource(R.string.dogs_schedules), it, enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onProposeTodo?.let { TextLink(stringResource(R.string.dogs_suggest_435), it, Modifier.testTag("todo-propose"), enabled = !busy, trailing = DogsIcons.ChevronRight) }
+        onReviewChanges?.let { TextLink((if(isLeader) stringResource(R.string.dogs_review) else stringResource(R.string.dogs_my_changes)) + " ($pendingChangeCount)", it,
             Modifier.testTag("todo-changes"), trailing = DogsIcons.ChevronRight) }
         if (!isLeader) Banner(attention = false, icon = DogsIcons.Info) {
-            Text("할 일 추가와 수정은 그룹장이 해요. 변경 제안은 그룹장이 승인하면 반영돼요.", style = MaterialTheme.typography.bodyMedium,
+            Text(stringResource(R.string.dogs_the_owner_adds_and_edits_tasks_suggestions), style = MaterialTheme.typography.bodyMedium,
                 color = DogsTheme.colors.onDoneContainer)
         }
-        if (tasks.isEmpty()) EmptyState("등록된 할 일이 없어요",
-            if (isLeader && onManageTodos != null) "할 일 추가 버튼으로 반복할 돌봄을 만들어 보세요. 오늘 일정이 없는 날에도 일정 관리에서 전체 일정을 볼 수 있어요."
-            else if (isLeader) "할 일 추가 버튼으로 매일 하는 돌봄을 만들어 보세요." else "그룹장이 할 일을 만들면 여기에 보여요.")
+        if (tasks.isEmpty()) EmptyState(stringResource(R.string.dogs_no_tasks_yet),
+            if (isLeader && onManageTodos != null) stringResource(R.string.dogs_tap_add_task_to_set_up_a)
+            else if (isLeader) stringResource(R.string.dogs_tap_add_task_to_start_a_daily) else stringResource(R.string.dogs_tasks_will_appear_here_once_the_owner))
         val remaining = if (careHistoryContent != null) tasks.filterNot { it.done } else tasks
         val parts = listOf(
-            Triple("아침", "6시부터 11시", remaining.filter { parseMinutes(it.time)?.let { m -> m < 11 * 60 } ?: false }),
-            Triple("낮", "11시부터 17시", remaining.filter { parseMinutes(it.time)?.let { m -> m in 11 * 60 until 17 * 60 } ?: false }),
-            Triple("저녁", "17시부터", remaining.filter { parseMinutes(it.time)?.let { m -> m >= 17 * 60 } ?: false }),
-            Triple("시간 미정", null, remaining.filter { parseMinutes(it.time) == null }),
+            Triple(localized("아침", "Morning"), localized("6시부터 11시", "06:00–11:00"), remaining.filter { parseMinutes(it.time)?.let { m -> m < 11 * 60 } ?: false }),
+            Triple(localized("낮", "Afternoon"), localized("11시부터 17시", "11:00–17:00"), remaining.filter { parseMinutes(it.time)?.let { m -> m in 11 * 60 until 17 * 60 } ?: false }),
+            Triple(localized("저녁", "Evening"), localized("17시부터", "From 17:00"), remaining.filter { parseMinutes(it.time)?.let { m -> m >= 17 * 60 } ?: false }),
+            Triple(stringResource(R.string.dogs_anytime), null, remaining.filter { parseMinutes(it.time) == null }),
         )
         parts.filter { it.third.isNotEmpty() }.forEach { (name, span, items) ->
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -406,14 +411,14 @@ private fun TodoTab(
                     val note = if (cloud && task.done) null else task.note.ifBlank { null }
                     TaskRowItem(task.time, task.title, listOfNotNull(petName(task.petId), note).joinToString(", "),
                         task.done, isLate(task), { toggleTask(task.id) },
-                        doneText = if (!task.done) null else if (cloud) task.note.ifBlank { "완료" } else "완료",
+                        doneText = if (!task.done) null else if (cloud) task.note.ifBlank { stringResource(R.string.dogs_done) } else stringResource(R.string.dogs_done),
                         toggleTag = "task-${task.id}", enabled = !busy,
                         onEdit = onEditTodo?.let { edit -> { edit(task.id) } }, editTag = "edit-task-${task.id}")
-                    onRequestCare?.let{request->TextLink("가족에게 부탁하기",{request(task.id)},Modifier.testTag("request-task-${task.id}"),enabled=!busy&&!task.done)}
+                    onRequestCare?.let{request->TextLink(stringResource(R.string.dogs_ask_family),{request(task.id)},Modifier.testTag("request-task-${task.id}"),enabled=!busy&&!task.done)}
                 }
             }
         }
-        if (!cloud) Text("임시 일정은 매일 같은 목록으로 표시돼요. 날짜가 바뀌면 완료 표시가 초기화됩니다.",
+        if (!cloud) Text(stringResource(R.string.dogs_demo_tasks_repeat_daily_checkmarks_reset_each),
             style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         Spacer(Modifier.height(80.dp))
     }
@@ -441,7 +446,7 @@ private fun ColumnScope.GroupTab(
     memberPhoto: (String) -> String? = { null },
     onOpenCareRequests: (() -> Unit)? = null,
 ) {
-    val members = if (demo) listOf(state.nickname, "아빠", "엄마", "지훈")
+    val members = if (demo) listOf(state.nickname, localized("아빠", "Dad"), localized("엄마", "Mom"), localized("지훈", "Jihun"))
         else cloudGroup?.members?.map { cloudGroup.memberName(it.user_id) }.orEmpty()
             .ifEmpty { listOf(state.nickname) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -450,11 +455,11 @@ private fun ColumnScope.GroupTab(
         } }
         Column {
             Text(state.groupName, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp))
-            Text("멤버 ${members.size}명과 반려견 ${state.pets.size}마리", style = MaterialTheme.typography.labelMedium,
+            Text(localized("멤버 ${members.size}명과 반려견 ${state.pets.size}마리", "Members: ${members.size} · Dogs: ${state.pets.size}"), style = MaterialTheme.typography.labelMedium,
                 color = DogsTheme.colors.textTertiary)
         }
     }
-    SectionHeader("반려견", count = state.pets.size)
+    SectionHeader(stringResource(R.string.dogs_dog), count = state.pets.size)
     Column {
         state.pets.forEachIndexed { i, pet ->
             if (i > 0) ListDivider()
@@ -463,14 +468,14 @@ private fun ColumnScope.GroupTab(
                 if (pet.photo.isNotBlank()) LocalPhoto(pet.photo, pet.name, Modifier.size(52.dp).clip(CircleShape))
                 else DogAvatar(pet.name, pet.id, 52.dp)
                 Text(pet.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                onEditDog?.let { edit -> TextLink("정보 수정", { edit(pet.id) }, trailing = DogsIcons.ChevronRight) }
+                onEditDog?.let { edit -> TextLink(stringResource(R.string.dogs_edit_454), { edit(pet.id) }, trailing = DogsIcons.ChevronRight) }
             }
         }
     }
-    onAddDog?.let { add -> SecondaryButton("반려견 추가", add, Modifier.fillMaxWidth().testTag("add-dog"), enabled = !busy, icon = DogsIcons.Plus) }
-    if (cloudGroup == null) TextLink("초기 설정 다시 보기", controller::startSetup)
+    onAddDog?.let { add -> SecondaryButton(stringResource(R.string.dogs_add_dog), add, Modifier.fillMaxWidth().testTag("add-dog"), enabled = !busy, icon = DogsIcons.Plus) }
+    if (cloudGroup == null) TextLink(localized("초기 설정 다시 보기", "Revisit setup"), controller::startSetup)
     // Care requests are sent between the people listed here, so the entry sits on this section's header.
-    SectionHeader("함께 돌봐요", count = members.size, action = onOpenCareRequests?.let { "돌봄 요청" }, onAction = onOpenCareRequests,
+    SectionHeader(stringResource(R.string.dogs_family), count = members.size, action = onOpenCareRequests?.let { stringResource(R.string.dogs_care_requests) }, onAction = onOpenCareRequests,
         actionModifier = Modifier.testTag("open-care-requests"))
     Column {
         members.forEachIndexed { index, name ->
@@ -481,27 +486,27 @@ private fun ColumnScope.GroupTab(
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val photo = member?.user_id?.let(memberPhoto)
-                if (photo != null) LocalPhoto(photo, "$name 프로필 사진", Modifier.size(40.dp).clip(CircleShape))
+                if (photo != null) LocalPhoto(photo, localized("$name 프로필 사진", "$name’s profile photo"), Modifier.size(40.dp).clip(CircleShape))
                 else PersonAvatar(name, 40.dp)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    if (me) Text("나", Modifier.testTag("member-me"), style = MaterialTheme.typography.labelMedium,
+                    if (me) Text(stringResource(R.string.dogs_me), Modifier.testTag("member-me"), style = MaterialTheme.typography.labelMedium,
                         color = DogsTheme.colors.textTertiary)
                 }
                 if (leader) Box(Modifier.clip(CircleShape).background(DogsTheme.colors.doneContainer).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    Text("그룹장", style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.onDoneContainer)
+                    Text(stringResource(R.string.dogs_owner), style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.onDoneContainer)
                 }
             }
         }
     }
     if (cloudGroup == null || isLeader) {
-        SecondaryButton(if (cloudGroup == null) "가족 초대 안내" else "가족 초대", onInvite,
+        SecondaryButton(if (cloudGroup == null) stringResource(R.string.dogs_how_to_invite_family) else stringResource(R.string.dogs_invite_family), onInvite,
             Modifier.fillMaxWidth(), enabled = !busy, icon = DogsIcons.Plus)
-    } else Text("가족 초대는 그룹장에게 요청해 주세요.", style = MaterialTheme.typography.bodySmall,
+    } else Text(stringResource(R.string.dogs_ask_the_owner_to_invite_family), style = MaterialTheme.typography.bodySmall,
         color = DogsTheme.colors.textTertiary)
     onManageGroup?.let { manage ->
-        SecondaryButton("그룹 관리", manage, Modifier.fillMaxWidth(), enabled = !busy)
+        SecondaryButton(stringResource(R.string.dogs_manage_group), manage, Modifier.fillMaxWidth(), enabled = !busy)
     }
     Spacer(Modifier.height(24.dp))
 }
@@ -511,7 +516,7 @@ private fun ColumnScope.GroupTab(
 @Composable private fun PetFilters(pets: List<Pet>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DogChip("전체", selected.isBlank(), { onSelect("") })
+        DogChip(stringResource(R.string.dogs_all), selected.isBlank(), { onSelect("") })
         pets.forEach { DogChip(it.name, selected == it.id, { onSelect(it.id) }, dogId = it.id) }
     }
 }
@@ -519,20 +524,20 @@ private fun ColumnScope.GroupTab(
 @Composable private fun PhotoGrid(photos: List<PetPhoto>, pets: List<Pet>, demo: Boolean, onClick: (PetPhoto) -> Unit) {
     if (photos.isEmpty()) {
         if (demo) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            pets.ifEmpty { listOf(Pet("sample", "샘플")) }.let { list -> (0 until 3).map { list[it % list.size] } }.forEach { pet ->
+            pets.ifEmpty { listOf(Pet("sample", stringResource(R.string.dogs_demo))) }.let { list -> (0 until 3).map { list[it % list.size] } }.forEach { pet ->
                 val (bg, fg) = dogTone(pet.id)
                 Box(Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).background(bg), contentAlignment = Alignment.Center) {
-                    Icon(DogsIcons.Paw, "${pet.name} 샘플 사진", Modifier.size(28.dp), tint = fg.copy(alpha = .5f))
+                    Icon(DogsIcons.Paw, localized("${pet.name} 샘플 사진", "Sample photo of ${pet.name}"), Modifier.size(28.dp), tint = fg.copy(alpha = .5f))
                 }
             }
-        } else Text("아직 사진이 없어요. 첫 추억을 추가해 보세요.", style = MaterialTheme.typography.bodyMedium,
+        } else Text(stringResource(R.string.dogs_no_photos_yet_add_your_first_memory), style = MaterialTheme.typography.bodyMedium,
             color = DogsTheme.colors.textTertiary)
     } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         photos.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { photo ->
-                    val name = pets.firstOrNull { it.id == photo.petId }?.name ?: "반려견"
-                    LocalPhoto(photo.path, "$name 사진", Modifier.weight(1f).aspectRatio(1f)
+                    val name = pets.firstOrNull { it.id == photo.petId }?.name ?: stringResource(R.string.dogs_dog)
+                    LocalPhoto(photo.path, localized("$name 사진", "Photo of $name"), Modifier.weight(1f).aspectRatio(1f)
                         .clip(MaterialTheme.shapes.small).clickable { onClick(photo) })
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -562,7 +567,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
     Dialog(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(c.viewer).padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(DogsIcons.Close, "닫기", tint = c.onViewer) }
+                IconButton(onClick = onClose) { Icon(DogsIcons.Close, stringResource(R.string.dogs_close), tint = c.onViewer) }
                 Column(Modifier.weight(1f)) {
                     Text(title, color = c.onViewer, style = MaterialTheme.typography.titleSmall)
                     if (subtitle != null) Text(subtitle, color = c.onViewerVariant, style = MaterialTheme.typography.labelMedium)
@@ -580,23 +585,23 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
     var petId by rememberSaveable { mutableStateOf(pets.firstOrNull()?.id.orEmpty()) }
     var error by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text("할 일 만들기", style = MaterialTheme.typography.titleLarge) }, text = {
+        title = { Text(stringResource(R.string.dogs_new_task), style = MaterialTheme.typography.titleLarge) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            DogsTextField("이름", title, { title = it.take(40) }, placeholder = "예: 저녁 산책")
-            DogsTextField("시간 (선택)", time, { time = it.take(5) }, placeholder = "19:30",
-                helper = "24시간 형식으로 입력해요. 비우면 시간 미정이에요.",
-                error = if (error) "이름을 입력하고, 시간은 HH:mm 형식으로 입력해 주세요." else null)
-            Text("반려견", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+            DogsTextField(stringResource(R.string.dogs_name), title, { title = it.take(40) }, placeholder = stringResource(R.string.dogs_e_g_evening_walk))
+            DogsTextField(stringResource(R.string.dogs_time_optional), time, { time = it.take(5) }, placeholder = "19:30",
+                helper = stringResource(R.string.dogs_use_24_hour_time_or_leave_blank),
+                error = if (error) stringResource(R.string.dogs_enter_a_name_and_use_hh_mm) else null)
+            Text(stringResource(R.string.dogs_dog), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DogChip("그룹 공통", petId.isBlank(), { petId = "" })
+                DogChip(localized("그룹 공통", "Shared"), petId.isBlank(), { petId = "" })
                 pets.forEach { pet -> DogChip(pet.name, petId == pet.id, { petId = pet.id }, dogId = pet.id) }
             }
-            Text("매일 반복돼요. 이미 한 돌봄은 돌봄 기록에 남겨 주세요.", style = MaterialTheme.typography.bodySmall,
+            Text(stringResource(R.string.dogs_repeats_daily_use_the_care_log_for), style = MaterialTheme.typography.bodySmall,
                 color = DogsTheme.colors.textTertiary)
         }
-    }, confirmButton = { PrimaryButton("할 일 저장", { if (onAdd(title, time, petId)) onDismiss() else error = true }) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } })
+    }, confirmButton = { PrimaryButton(stringResource(R.string.dogs_save_task), { if (onAdd(title, time, petId)) onDismiss() else error = true }) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dogs_cancel)) } })
 }
 
 // ---------------- Setup ----------------
@@ -611,7 +616,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
     var group by rememberSaveable { mutableStateOf(state.groupName) }
     var pet by rememberSaveable { mutableStateOf(state.pets.firstOrNull()?.name.orEmpty()) }
     var photo by rememberSaveable { mutableStateOf(state.pets.firstOrNull()?.photo.orEmpty()) }
-    var starters by rememberSaveable { mutableStateOf(listOf("아침 급여", "산책", "물 갈아주기")) }
+    var starters by rememberSaveable { mutableStateOf(starterSchedule.map { it.first }) }
     var error by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -621,7 +626,7 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
             importing = true
             try { photo = importLocalPhoto(context, uri, ownerKey); error = null }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "사진을 읽지 못했어요. 다시 선택해 주세요." }
+            catch (_: Exception) { error = localized("사진을 읽지 못했어요. 다시 선택해 주세요.", "Could not read the photo. Select it again.") }
             finally { importing = false }
         }
     }
@@ -638,16 +643,16 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                     color = MaterialTheme.colorScheme.primary, trackColor = DogsTheme.colors.divider, drawStopIndicator = {})
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Text(listOf("어떻게 불러드릴까요?", "우리 강아지를 소개해 주세요", "매일의 돌봄을 골라 주세요", "돌봄 소식을 알려드릴까요?")[step],
+                    Text(listOf(stringResource(R.string.dogs_what_s_your_name), stringResource(R.string.dogs_meet_your_dog), stringResource(R.string.dogs_choose_daily_tasks), stringResource(R.string.dogs_get_care_reminders))[step],
                         style = MaterialTheme.typography.headlineMedium)
                     when (step) {
                         0 -> {
-                            Text("혼자 시작해도 괜찮아요. 나를 그룹장으로 우리집을 만들어요.", style = MaterialTheme.typography.bodyMedium,
+                            Text(stringResource(R.string.dogs_you_can_start_on_your_own_you), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            DogsTextField("보호자 이름", nickname, { nickname = it.take(20) }, fieldModifier = Modifier.testTag("setup-nickname"),
-                                helper = "그룹 멤버에게 이렇게 보여요")
-                            DogsTextField("그룹 이름", group, { group = it.take(30) }, helper = "멤버 모두에게 보이는 이름이에요.")
-                            Text(if (groupSetup) "나를 그룹장으로 그룹과 반려견 정보를 저장해요. 만든 뒤 가족을 초대할 수 있어요." else if (cloudSetup) "초기 설정은 내 계정에 저장돼요. 가족 초대는 추후 연결됩니다." else "현재는 기기 안에서만 저장되는 임시 설정입니다. 가족 초대는 추후 연결됩니다.",
+                            DogsTextField(stringResource(R.string.dogs_your_name), nickname, { nickname = it.take(20) }, fieldModifier = Modifier.testTag("setup-nickname"),
+                                helper = stringResource(R.string.dogs_this_is_how_others_see_you))
+                            DogsTextField(stringResource(R.string.dogs_group_name), group, { group = it.take(30) }, helper = stringResource(R.string.dogs_everyone_in_the_group_sees_this_name))
+                            Text(if (groupSetup) stringResource(R.string.dogs_save_the_group_and_dog_as_the) else if (cloudSetup) stringResource(R.string.dogs_setup_is_saved_to_your_account_invites) else stringResource(R.string.dogs_setup_is_stored_on_this_device_only),
                                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                         }
                         1 -> {
@@ -656,22 +661,22 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                                     .border(1.5.dp, DogsTheme.colors.controlOutline, CircleShape)
                                     .clickable(enabled = !importing) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                     contentAlignment = Alignment.Center) {
-                                    if (photo.isNotBlank()) LocalPhoto(photo, "강아지 프로필", Modifier.fillMaxSize())
-                                    else Icon(DogsIcons.Camera, "프로필 사진 선택", tint = DogsTheme.colors.textTertiary)
+                                    if (photo.isNotBlank()) LocalPhoto(photo, stringResource(R.string.dogs_dog_profile_484), Modifier.fillMaxSize())
+                                    else Icon(DogsIcons.Camera, stringResource(R.string.dogs_choose_profile_photo), tint = DogsTheme.colors.textTertiary)
                                 }
                             }
-                            TextLink(if (importing) "사진 가져오는 중…" else "프로필 사진 선택 (선택)", {
+                            TextLink(if (importing) stringResource(R.string.dogs_importing_photo) else stringResource(R.string.dogs_add_photo_optional), {
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }, Modifier.fillMaxWidth(), enabled = !importing)
-                            if (cloudSetup) Text("사진은 아직 이 기기에만 보관돼요.", style = MaterialTheme.typography.bodySmall,
+                            if (cloudSetup) Text(stringResource(R.string.dogs_this_photo_stays_on_this_device), style = MaterialTheme.typography.bodySmall,
                                 color = DogsTheme.colors.textTertiary)
-                            DogsTextField("강아지 이름", pet, { pet = it.take(20) }, fieldModifier = Modifier.testTag("setup-pet"))
+                            DogsTextField(stringResource(R.string.dogs_dog_s_name), pet, { pet = it.take(20) }, fieldModifier = Modifier.testTag("setup-pet"))
                         }
                         2 -> {
-                            Text("원하는 것만 선택하세요. 나중에 할 일 탭에서 추가할 수 있어요.", style = MaterialTheme.typography.bodyMedium,
+                            Text(stringResource(R.string.dogs_pick_any_tasks_you_want_add_more), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column {
-                                listOf("아침 급여" to "07:30", "산책" to "19:30", "물 갈아주기" to "12:00").forEachIndexed { i, (title, time) ->
+                                starterSchedule.forEachIndexed { i, (title, time) ->
                                     if (i > 0) ListDivider()
                                     val on = title in starters
                                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -686,12 +691,12 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                             }
                         }
                         3 -> {
-                            Text("할 일을 잊지 않도록 알림을 받을 수 있어요. 허용하지 않아도 앱을 사용할 수 있습니다.",
+                            Text(stringResource(R.string.dogs_get_reminders_for_tasks_you_can_use),
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (notificationsEnabled) "알림이 허용되어 있어요." else "알림 받기는 선택 사항이에요.",
+                            Text(if (notificationsEnabled) stringResource(R.string.dogs_notifications_are_on) else stringResource(R.string.dogs_notifications_are_optional),
                                 style = MaterialTheme.typography.labelLarge)
-                            SecondaryButton("알림 켜기", onRequestNotifications, Modifier.fillMaxWidth(), icon = DogsIcons.Bell)
-                            Text("알림은 나중에 오른쪽 위 톱니바퀴(설정)에서 바꿀 수 있어요.", style = MaterialTheme.typography.bodySmall,
+                            SecondaryButton(stringResource(R.string.dogs_enable_alerts), onRequestNotifications, Modifier.fillMaxWidth(), icon = DogsIcons.Bell)
+                            Text(stringResource(R.string.dogs_you_can_change_alerts_in_settings_using), style = MaterialTheme.typography.bodySmall,
                                 color = DogsTheme.colors.textTertiary)
                         }
                     }
@@ -702,12 +707,12 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    PrimaryButton(if (step == 3) "홈으로 시작하기" else "다음", {
+                    PrimaryButton(if (step == 3) stringResource(R.string.dogs_go_to_home) else stringResource(R.string.dogs_next), {
                         when {
-                            step == 0 && nickname.isBlank() -> error = "보호자 이름을 입력해 주세요."
-                            step == 1 && pet.isBlank() -> error = "강아지 이름을 입력해 주세요."
+                            step == 0 && nickname.isBlank() -> error = localized("보호자 이름을 입력해 주세요.", "Enter your name.")
+                            step == 1 && pet.isBlank() -> error = localized("강아지 이름을 입력해 주세요.", "Enter your dog’s name.")
                             step < 3 -> { error = null; step++ }
-                            else -> if (!onFinish(nickname, group, pet, photo, starters.toSet())) error = "입력한 정보를 확인해 주세요."
+                            else -> if (!onFinish(nickname, group, pet, photo, starters.toSet())) error = localized("입력한 정보를 확인해 주세요.", "Check your details.")
                         }
                     }, Modifier.fillMaxWidth().testTag("setup-next"), enabled = !importing, loading = saving)
                 }

@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.prototype
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,38 +28,39 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
-        Box(Modifier.statusBarsPadding()) { BackTopBar("설정", onBack) }
+        Box(Modifier.statusBarsPadding()) { BackTopBar(stringResource(R.string.dogs_settings), onBack) }
     }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState())
             .widthIn(max = 720.dp).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SectionHeader("계정")
+            LanguageSelector()
+            SectionHeader(stringResource(R.string.dogs_account))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PersonAvatar(accountName.ifBlank { "나" }, 40.dp)
-                Text(if (demo) "샘플 체험 중" else accountName, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                PersonAvatar(accountName.ifBlank { stringResource(R.string.dogs_me) }, 40.dp)
+                Text(if (demo) stringResource(R.string.dogs_demo_mode) else accountName, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             }
-            onEditProfile?.let { TextLink("내 프로필 (사진·이름)", it, Modifier.testTag("edit-profile"), trailing = DogsIcons.ChevronRight) }
+            onEditProfile?.let { TextLink(stringResource(R.string.dogs_edit_profile), it, Modifier.testTag("edit-profile"), trailing = DogsIcons.ChevronRight) }
 
-            SectionHeader("알림")
-            Text(if (notificationsEnabled) "휴대폰 알림이 허용되어 있어요." else "휴대폰 알림이 꺼져 있어요. 허용하면 돌봄 소식을 받을 수 있어요.",
+            SectionHeader(stringResource(R.string.dogs_notifications))
+            Text(if (notificationsEnabled) stringResource(R.string.dogs_notifications_are_on_520) else stringResource(R.string.dogs_notifications_are_off_turn_them_on_for),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryButton("알림 권한 설정", onRequestNotifications, height = 44.dp)
-                TextLink("테스트 알림 보내기", onTestNotification)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(stringResource(R.string.dogs_permissions), onRequestNotifications, height = 44.dp)
+                TextLink(stringResource(R.string.dogs_send_test), onTestNotification)
             }
             pushSettingsContent?.invoke()
-            Text("가족 소식은 상단 알림함에서도 확인할 수 있어요.",
+            Text(stringResource(R.string.dogs_you_can_also_find_updates_in_your),
                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 
-            SectionHeader("앱 정보")
-            Text("버전 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
-            Text("오늘의 건강 팁: $HealthTipNotice", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            SectionHeader(stringResource(R.string.dogs_about))
+            Text(localized("버전 ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"), style = MaterialTheme.typography.bodyMedium)
+            Text(localized("오늘의 건강 팁: $HealthTipNotice", "Daily health tips: $HealthTipNotice"), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 
             ListDivider(Modifier.padding(top = 8.dp))
             TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp).testTag("sign-out"),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 contentPadding = PaddingValues(horizontal = 0.dp)) {
                 Icon(DogsIcons.Logout, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
-                Text(if (demo) "샘플 체험 종료" else "로그아웃", style = MaterialTheme.typography.labelLarge)
+                Text(if (demo) stringResource(R.string.dogs_exit_demo) else stringResource(R.string.dogs_sign_out), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(24.dp))
         }

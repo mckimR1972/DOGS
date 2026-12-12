@@ -1,5 +1,8 @@
 package com.teamdogs.dogs.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
+import com.teamdogs.dogs.localized
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +56,7 @@ fun DayRail(points: List<RailPoint>, nowMinutes: Int, modifier: Modifier = Modif
     val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = scheme.onSurface)
     val done = points.count { it.state == RailState.DONE }
     val late = points.count { it.state == RailState.LATE }
-    val summary = "오늘 일정 ${points.size}개 중 ${done}개 완료" + if (late > 0) ", ${late}개 지남" else ""
+    val summary = localized("오늘 일정 ${points.size}개 중 ${done}개 완료", "Today: $done of ${points.size} done") + if (late > 0) localized(", ${late}개 지남", ", $late overdue") else ""
     Column(modifier.fillMaxWidth().semantics { contentDescription = summary }) {
         Canvas(Modifier.fillMaxWidth().height(46.dp)) {
             val w = size.width
@@ -96,13 +99,13 @@ fun DayRail(points: List<RailPoint>, nowMinutes: Int, modifier: Modifier = Modif
             }
             if (nowMinutes in START..END) {
                 drawLine(scheme.onSurface, Offset(nowX, y - 22.dp.toPx()), Offset(nowX, y + 16.dp.toPx()), 2.dp.toPx())
-                val now = measurer.measure("지금", labelStyle)
+                val now = measurer.measure(localized("지금", "Now"), labelStyle)
                 val lx = (nowX + 6.dp.toPx()).coerceAtMost(w - now.size.width.toFloat())
                 drawText(now, topLeft = Offset(lx, 0f))
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("6시", "12시", "18시", "24시").forEach {
+            listOf(stringResource(R.string.dogs_6), stringResource(R.string.dogs_12), stringResource(R.string.dogs_18), stringResource(R.string.dogs_24)).forEach {
                 Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = c.textTertiary)
             }
         }
