@@ -48,7 +48,7 @@ class TodoChangeScreenTest {
     }
     @Test fun conflictExplainsWhyAndCannotBeApprovedAgain(){
         compose.setContent{DOGSTheme{TodoChangeDetail(group(true),request.copy(status="conflict",resolution="일정이 변경되어 적용하지 않았어요."),TodoChangeState(),{fail("terminal decision")},{})}}
-        compose.onNodeWithText("변경 제안 · 적용 불가").assertExists()
+        compose.onNodeWithTag("change-status").assertTextEquals("적용 불가")
         compose.onNodeWithText("일정이 변경되어 적용하지 않았어요.").performScrollTo().assertExists()
         compose.onNodeWithText("승인").assertDoesNotExist()
     }

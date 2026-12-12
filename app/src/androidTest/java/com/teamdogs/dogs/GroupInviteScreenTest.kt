@@ -12,7 +12,7 @@ class GroupInviteScreenTest {
     @get:Rule val compose = createComposeRule()
     @Test fun entryOffersCreateOrJoinWithoutDogRegistration() {
         var selection = ""
-        compose.setContent { DOGSTheme { GroupEntryScreen({selection="create"},{selection="join"},{},{}) } }
+        compose.setContent { DOGSTheme { GroupEntryScreen({selection="create"},{selection="join"},{}) } }
         compose.onNodeWithText("초대 코드로 참여하기").performClick();assertEquals("join",selection)
         compose.onNodeWithText("새 그룹 만들기").performClick();assertEquals("create",selection)
     }
@@ -36,7 +36,7 @@ class GroupInviteScreenTest {
         compose.setContent { DOGSTheme { JoinGroupScreen("",GroupInviteState(busy=true),{}, {}, {}, {}, {}) } }
         compose.onNodeWithText("코드 확인").assertIsNotEnabled()
         compose.onNodeWithText("가족에게 표시할 이름").assertIsNotEnabled()
-        compose.onNodeWithText("뒤로").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("뒤로").assertIsNotEnabled()
     }
     @Test fun revokeRequiresConfirmationAndShowsExistingMemberPolicy() {
         var action=""

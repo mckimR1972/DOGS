@@ -30,6 +30,15 @@ class CareInboxScreenTest {
   compose.setContent{DOGSTheme{CareRequestDetail(group().copy(logs=listOf(TodoLog(todo_id="t"))),request.copy(todo_id="t"),state(),{fail("completed")},{})}}
   compose.onNodeWithText("이미 완료된 돌봄이에요.").assertExists();compose.onNodeWithText("제가 할게요").assertDoesNotExist()
  }
+ // Requests have no upper date limit, so a day in another year must say which year before it is accepted.
+ @Test fun requestForAnotherYearShowsTheYearInDetail(){
+  compose.setContent{DOGSTheme{CareRequestDetail(group(),request.copy(occurrence_day="2027-01-03"),state(),{},{})}}
+  compose.onNodeWithText("2027년 1월 3일 (일), 자유 요청").assertExists()
+ }
+ @Test fun requestForAnotherYearShowsTheYearInList(){
+  compose.setContent{DOGSTheme{CareRequestList(group(),state().copy(data=CareInboxData(requests=listOf(request.copy(occurrence_day="2027-01-03")))),{},{},{})}}
+  compose.onNodeWithText("2027년 1월 3일 (일)").assertExists()
+ }
  @Test fun requestListSeparatesReceivedAndSent(){
   compose.setContent{DOGSTheme{CareRequestList(group(),state(),{},{},{})}}
   compose.onNodeWithTag("care-r").assertExists();compose.onNodeWithText("보낸 요청").performClick()

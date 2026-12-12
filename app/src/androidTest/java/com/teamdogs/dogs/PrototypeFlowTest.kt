@@ -24,6 +24,32 @@ private class TestCareStore(var value: CareState? = null) : CareStore {
 class PrototypeFlowTest {
     @get:Rule val compose = createComposeRule()
 
+    private val twoDogs = CareState(ready = true, nickname = "민지", pets = listOf(Pet("a", "콩이"), Pet("b", "보리")),
+        tasks = listOf(CareTask("t1", "아침 급여", "07:30", "a", done = true), CareTask("t2", "저녁 산책", "19:00", "b")))
+
+    // With one dog selected the home tab must not sound as if the whole day were finished.
+    @Test fun homeNamesTheSelectedDogWhenItsOwnTasksAreDone() {
+        val controller = CareController(TestCareStore(twoDogs), false)
+        compose.setContent { DOGSTheme { PrototypeApp("filter", false, "", false, {}, {}, {}, controller) } }
+        compose.onNodeWithTag("care-progress").assertTextContains("2개 중", substring = true)
+        compose.onNodeWithTag("home-nothing-left").performScrollTo().assertTextEquals("지금 할 일 하나만 남았어요.")
+        compose.onAllNodesWithText("콩이").onFirst().performClick()
+        compose.onNodeWithTag("care-progress").assertTextContains("1개 중", substring = true)
+        compose.onNodeWithText("콩이의 오늘 돌봄을 모두 마쳤어요").assertExists()
+        compose.onNodeWithTag("home-nothing-left").performScrollTo().assertTextEquals("콩이의 남은 일이 없어요.")
+    }
+
+    // A dog can be removed by another member in real time; its filter must not keep hiding everyone else's tasks.
+    @Test fun filterFallsBackToAllWhenTheSelectedDogLeavesTheGroup() {
+        val controller = CareController(TestCareStore(twoDogs), false)
+        compose.setContent { DOGSTheme { PrototypeApp("filter-gone", false, "", false, {}, {}, {}, controller) } }
+        compose.onAllNodesWithText("콩이").onFirst().performClick()
+        compose.onNodeWithTag("care-progress").assertTextContains("1개를 마쳤어요", substring = true)
+        compose.runOnIdle { controller.restore(twoDogs.copy(pets = listOf(Pet("b", "보리")), tasks = twoDogs.tasks.filter { it.petId == "b" })) }
+        compose.onNodeWithTag("care-progress").assertTextContains("0개를 마쳤어요", substring = true)
+        compose.onNodeWithTag("complete-next").assertExists()
+    }
+
     @Test fun homeCompletionUpdatesTodoAndPetFilter() {
         val controller = CareController(TestCareStore(), true)
         compose.setContent { DOGSTheme { PrototypeApp("test", true, "", false, {}, {}, {}, controller) } }

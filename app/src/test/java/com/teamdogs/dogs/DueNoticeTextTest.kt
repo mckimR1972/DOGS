@@ -11,13 +11,18 @@ class DueNoticeTextTest {
     private val log = TodoLog(todo_id = "t", done_by = "u", occurrence_day = "2026-12-04", title = "저녁 산책")
 
     @Test fun notDoneShowsReminder() =
-        assertEquals("돌봄 할 시간이에요\n저녁 산책\n2026-12-04 19:00\n40분", dueNoticeText(todo, null, "2026-12-04", null, null))
+        assertEquals("돌봄 할 시간이에요\n저녁 산책\n2026년 12월 4일 (금) 19:00\n40분", dueNoticeText(todo, null, "2026-12-04", null, null))
 
     @Test fun doneShowsWhoAndWhen() =
-        assertEquals("이미 완료됐어요\n저녁 산책\n엄마 · 19:05에 완료", dueNoticeText(todo, log, "2026-12-04", "엄마", "19:05"))
+        assertEquals("이미 완료됐어요\n저녁 산책\n엄마님이 19:05에 완료했어요", dueNoticeText(todo, log, "2026-12-04", "엄마", "19:05"))
 
     @Test fun doneButTodoDeletedUsesLoggedTitle() =
-        assertEquals("이미 완료됐어요\n저녁 산책\n엄마", dueNoticeText(null, log, "2026-12-04", "엄마", null))
+        assertEquals("이미 완료됐어요\n저녁 산책\n엄마님이 완료했어요", dueNoticeText(null, log, "2026-12-04", "엄마", null))
+
+    @Test fun reminderForTodayOrTomorrowUsesTheRelativeWord() {
+        assertEquals("돌봄 할 시간이에요\n저녁 산책\n오늘 19:00\n40분", dueNoticeText(todo, null, "2026-12-04", null, null, today = "2026-12-04"))
+        assertEquals("돌봄 할 시간이에요\n저녁 산책\n12월 3일 (목) 19:00\n40분", dueNoticeText(todo, null, "2026-12-03", null, null, today = "2026-12-04"))
+    }
 
     @Test fun deletedAndNotDone() =
         assertEquals("이미 삭제된 일정이에요.", dueNoticeText(null, null, "2026-12-04", null, null))

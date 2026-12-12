@@ -58,12 +58,16 @@ fun GroupSnapshot.memberName(uid: String): String = if (uid == user.id) user.nam
     formerMembers.firstOrNull { it.user_id == uid }?.display_name?.takeIf { it.isNotBlank() } ?: "가족 구성원"
 
 /** Text shown when a "돌봄 할 시간이에요" alert is opened: says whether that occurrence is already done. */
-fun dueNoticeText(todo: Todo?, log: TodoLog?, day: String, doneBy: String?, doneAt: String?): String {
+fun dueNoticeText(todo: Todo?, log: TodoLog?, day: String, doneBy: String?, doneAt: String?, today: String? = null): String {
     val title = todo?.title ?: log?.title?.takeIf { it.isNotBlank() }
-    if (log != null) return listOfNotNull("이미 완료됐어요", title,
-        listOfNotNull(doneBy, doneAt?.let { "${it}에 완료" }).joinToString(" · ").takeIf { it.isNotBlank() }).joinToString("\n")
+    if (log != null) return listOfNotNull("이미 완료됐어요", title, when {
+        doneBy != null && doneAt != null -> "${doneBy}님이 ${doneAt}에 완료했어요"
+        doneBy != null -> "${doneBy}님이 완료했어요"
+        doneAt != null -> "${doneAt}에 완료했어요"
+        else -> null
+    }).joinToString("\n")
     if (todo == null) return "이미 삭제된 일정이에요."
-    return listOf("돌봄 할 시간이에요", todo.title, listOf(day, todo.due_at).filter { it.isNotBlank() }.joinToString(" "), todo.note)
+    return listOf("돌봄 할 시간이에요", todo.title, listOf(friendlyDay(day, today), todo.due_at).filter { it.isNotBlank() }.joinToString(" "), todo.note)
         .filter { it.isNotBlank() }.joinToString("\n")
 }
 fun doneTime(at: Timestamp, timezone: String): String = at.toDate().toInstant().atZone(ZoneId.of(timezone))

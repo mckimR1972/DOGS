@@ -177,8 +177,10 @@ class MainActivity : ComponentActivity() {
             } catch (_: GoogleIdTokenParsingException) {
                 authViewModel.finishAction("Google 로그인 정보를 읽지 못했어요. 다시 시도해 주세요.")
             } catch (_: GetCredentialException) {
+                // The SHA-1 hint is something only a developer can act on, so it stays out of release builds.
                 authViewModel.finishAction(
-                    "Google 로그인 창을 열지 못했어요. 인터넷·Google Play 서비스와 Firebase의 SHA-1 설정을 확인해 주세요.",
+                    "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요." +
+                        if (BuildConfig.DEBUG) "\n(개발용) Firebase의 SHA-1 설정도 확인해 주세요." else "",
                 )
             } catch (error: CancellationException) {
                 authViewModel.finishAction()

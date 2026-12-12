@@ -74,22 +74,32 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
             }
         }
     }
-    private fun write(action: suspend () -> Unit) {
-        if (writing || mutable.value.syncing) return
+    /**
+     * [onResult] is called once: null when the write went through, otherwise the sentence to show.
+     * The screen-wide [GroupUiState.error] is replaced by the next live snapshot, so a dialog that must keep
+     * its own failure on screen reads it from this callback instead.
+     */
+    private fun write(onResult: (String?) -> Unit = {}, action: suspend () -> Unit) {
+        if (mutable.value.syncing) { onResult("연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요."); return }
+        if (writing) { onResult("다른 저장을 마무리하고 있어요. 잠시 후 다시 시도해 주세요."); return }
         writing = true
         mutable.value = mutable.value.copy(busy = true, error = null)
         viewModelScope.launch {
+            var failure: String? = null
             try { action() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                mutable.value = mutable.value.copy(error = if (e is UserFacingException) e.message else when ((e as? FirebaseFirestoreException)?.code) {
+                val message = if (e is UserFacingException) e.message else when ((e as? FirebaseFirestoreException)?.code) {
                     FirebaseFirestoreException.Code.PERMISSION_DENIED -> "이 작업의 권한이 없거나 그룹 소속이 변경됐어요."
                     FirebaseFirestoreException.Code.UNAVAILABLE -> "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
                     else -> groupActionError(e)
-                })
+                }
+                mutable.value = mutable.value.copy(error = message)
+                failure = message ?: "저장하지 못했어요. 잠시 후 다시 시도해 주세요."
             } finally {
                 writing = false; mutable.value = mutable.value.copy(busy = false)
             }
+            onResult(failure)
         }
     }
     fun create(state: CareState) = write { repository.saveSetup(state) }
@@ -99,13 +109,54 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
         if (snapshot.group.id != groupId || snapshot.day != day) return
         write { repository.setCompleted(groupId, id, day, completed) }
     }
-    fun addDog(dog: Dog) = write { repository.addDog(dog) }
-    fun saveDog(dog: Dog) = write { repository.saveDog(dog) }
-    fun updateMyName(groupId: String, name: String) = write { repository.updateMyName(groupId, name) }
+    fun addDog(dog: Dog, onResult: (String?) -> Unit = {}) = write(onResult) { repository.addDog(dog) }
+    fun saveDog(dog: Dog, onResult: (String?) -> Unit = {}) = write(onResult) { repository.saveDog(dog) }
+    fun updateMyName(groupId: String, name: String, onResult: (String?) -> Unit = {}) =
+        write(onResult) { repository.updateMyName(groupId, name) }
     /** Runs another repository action (profile photos) with the same busy/error handling. */
-    fun perform(action: suspend () -> Unit) = write(action)
-    fun deleteDog(groupId: String, dogId: String) = write { repository.deleteDog(groupId, dogId) }
+    fun perform(action: suspend () -> Unit) = write(action = action)
+    fun deleteDog(groupId: String, dogId: String, onResult: (String?) -> Unit = {}) = write(onResult) {
+        try { repository.deleteDog(groupId, dogId) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            // The server removes the dog first and tidies up its photo afterwards, so the call can fail although the dog
+            // is already gone. If the server's own list no longer has it, there is nothing to retry.
+            val now = mutable.value
+            val gone = !now.syncing && now.snapshot?.let { it.group.id == groupId && it.dogs.none { dog -> dog.id == dogId } } == true
+            if (!gone) throw e
+        }
+    }
 }
+
+/**
+ * One edit dialog's request to the server. The dialog stays open until the answer arrives and closes only on success.
+ * An answer that comes back after the dialog was closed or reopened belongs to an older request and is dropped.
+ */
+internal class DialogRequest {
+    var saving by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    private var token = 0
+    /** Call when the dialog opens or closes. */
+    fun reset() { token++; saving = false; error = null }
+    /** Marks a request as sent and returns the callback to hand to the view model. */
+    fun start(onSuccess: () -> Unit): (String?) -> Unit {
+        val mine = ++token
+        saving = true; error = null
+        return { failure ->
+            if (mine == token) { saving = false; if (failure == null) onSuccess() else error = failure }
+        }
+    }
+}
+
+/**
+ * True when the dog being edited is no longer in the group, so its dialog has nothing left to edit.
+ * Checked against the live list because the delete call can report an error after the delete itself committed,
+ * and because another member may remove the dog meanwhile. Only a list the server confirmed counts
+ * ([serverConfirmed]): a cached list that happens to lack the dog must not throw away what was typed.
+ * A dog that is still being added is never "gone".
+ */
+internal fun dogDialogGone(isNew: Boolean, dogId: String, dogs: List<Dog>, serverConfirmed: Boolean): Boolean =
+    !isNew && serverConfirmed && dogs.none { it.id == dogId }
 
 @Composable
 fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit,
@@ -176,7 +227,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     }
     if (snapshot == null) {
         if (entry == "choose") {
-            GroupEntryScreen({ entry = "create" }, { invites.clearPreview(); entry = "join" }, model::refresh, onExit)
+            GroupEntryScreen({ entry = "create" }, { invites.clearPreview(); entry = "join" }, onExit)
             return
         }
         if (entry == "join") {
@@ -225,7 +276,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
                 CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(),
-                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(" · ") else "${snapshot.memberName(log.done_by)} · 완료 기록됨", log != null)
+                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(", ") else "${snapshot.memberName(log.done_by)} 완료", log != null)
             }, photos = localPhotos.filter { photo -> snapshot.dogs.any { it.id == photo.petId } }, day = snapshot.day))
     }
     val photoModel = rememberPhotoModel(account.uid, snapshot.group.id)
@@ -278,12 +329,12 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         when(notice.type){
             "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo="요청을 찾을 수 없어요. 연결 상태를 확인해 주세요."}
             "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo="제안을 찾을 수 없어요."}
-            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo="${todo.title}\n${todo.due_at.ifBlank{"시간 미정"}} · ${todo.repeat_rule.label()}\n${todo.note}"}?:run{noticeInfo="이미 삭제된 일정이에요."}
+            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo=listOf(todo.title,todo.scheduleText(),todo.note).filter{it.isNotBlank()}.joinToString("\n")}?:run{noticeInfo="이미 삭제된 일정이에요."}
             "todo_due" -> {
                 val todo=snapshot.todos.find{it.id==notice.ref_id}
                 val day=notice.occurrence_day.ifBlank{snapshot.day}
                 fun show(log:TodoLog?){noticeInfo=dueNoticeText(todo,log,day,log?.let{snapshot.memberName(it.done_by)},
-                    log?.done_at?.let{doneTime(it,snapshot.group.timezone)})}
+                    log?.done_at?.let{doneTime(it,snapshot.group.timezone)},today=snapshot.day)}
                 // Today's logs are already live; an older occurrence is read once from the server.
                 if(day==snapshot.day)show(snapshot.logs.find{it.todo_id==notice.ref_id})
                 else noticeScope.launch{
@@ -308,6 +359,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     }
     var editingProfile by remember(snapshot.group.id) { mutableStateOf(false) }
     var editingDog by remember(snapshot.group.id) { mutableStateOf<Pair<Dog, Boolean>?>(null) } // dog to isNew
+    val dogRequest = remember(snapshot.group.id) { DialogRequest() }
+    val profileRequest = remember(snapshot.group.id) { DialogRequest() }
     Column(Modifier.fillMaxSize()) {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding(), color = MaterialTheme.colorScheme.primary,
             trackColor = DogsTheme.colors.divider)
@@ -329,9 +382,9 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             onOpenNotifications = {careModel.clearMessage();carePage="notifications"}, unreadNotifications=careUi.data.unread,
             receivedRequestsContent = {CareHomeRequests(snapshot,careUi,::openRequests,{careSelected=it;carePage="detail"},{request,accepted->if(!ui.syncing)careModel.respond(snapshot,request,accepted)})},
             pendingChangeCount = snapshot.changes.count { it.status=="pending" && (canManageTodos || it.proposer_id==account.uid) },
-            onRefresh = model::refresh, onEditDog = { id -> editingDog = snapshot.dogs.find { it.id == id }?.let { it to false } }, cloudBusy = ui.busy || ui.syncing,
-            onAddDog = { editingDog = Dog(id = UUID.randomUUID().toString(), group_id = snapshot.group.id) to true },
-            onEditProfile = { editingProfile = true },
+            onRefresh = model::refresh, onEditDog = { id -> dogRequest.reset(); editingDog = snapshot.dogs.find { it.id == id }?.let { it to false } }, cloudBusy = ui.busy || ui.syncing,
+            onAddDog = { dogRequest.reset(); editingDog = Dog(id = UUID.randomUUID().toString(), group_id = snapshot.group.id) to true },
+            onEditProfile = { profileRequest.reset(); editingProfile = true },
             memberPhoto = { uid -> profileFile(snapshot.members.find { it.user_id == uid }?.photo.orEmpty()) },
             onManageGroup = { showManagement = true },
             onInvite = { showInvite = true; invites.manage(snapshot.group.id, "get") },
@@ -347,7 +400,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         "compose" -> CareRequestEditor(snapshot,careUi,careInitialTodo,{to,content,day,todo->if(!ui.syncing)careModel.send(snapshot,to,content,day,todo){careListReceived=false;carePage="list"}},{carePage="list"})
         "detail" -> careUi.data.requests.find{it.id==careSelected}?.let{CareRequestDetail(snapshot,it,careUi,{accepted->if(!ui.syncing)careModel.respond(snapshot,it,accepted)},{carePage="list"})}
             ?: InboxPage("돌봄 요청",{carePage="list"}){Text("요청을 찾을 수 없어요. 그룹 소속이나 연결 상태를 확인해 주세요.")}
-        "notifications" -> NotificationInbox(careUi,snapshot.group.id,::openNotification,careModel::more,{carePage=""})
+        "notifications" -> NotificationInbox(careUi,snapshot.group.id,::openNotification,careModel::more,{carePage=""},timezone=snapshot.group.timezone)
     }
     noticeInfo?.let{message->AlertDialog(onDismissRequest={noticeInfo=null},title={Text("돌봄 소식")},text={Text(message)},confirmButton={TextButton(onClick={noticeInfo=null}){Text("확인")}})}
     if (showTodos && canManageTodos) TodoManagementDialog(snapshot,
@@ -392,66 +445,93 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             }
         }, onRefresh = model::refresh, onDismiss = { showManagement = false })
     editingDog?.let { (dog, isNew) ->
+        val closeDog = { dogRequest.reset(); editingDog = null }
         val canDelete = !isNew && canManageTodos && snapshot.dogs.size > 1
         val current = snapshot.dogs.find { it.id == dog.id }
-        DogDialog(dog, isNew, canDelete, linkedTodos = snapshot.todos.count { it.dog_id == dog.id },
+        if (dogDialogGone(isNew, dog.id, snapshot.dogs, serverConfirmed = !ui.syncing)) LaunchedEffect(dog.id) { closeDog() }
+        else DogDialog(dog, isNew, canDelete, linkedTodos = snapshot.todos.count { it.dog_id == dog.id },
             photo = if (isNew || current == null) null else ProfilePhotoState(profileFile(current.photo), current.photo.isNotBlank(), ui.busy || ui.syncing,
                 onPick = { uri -> model.perform { profiles.upload(uri, dog.id) } }, onRemove = { model.perform { profiles.remove(dog.id) } }),
-            onDismiss = { editingDog = null }, onSave = { if (isNew) model.addDog(it) else model.saveDog(it); editingDog = null },
-            onDelete = { if (!ui.syncing) model.deleteDog(snapshot.group.id, dog.id); editingDog = null },
+            onDismiss = closeDog,
+            onSave = { edited -> dogRequest.start(closeDog).let { if (isNew) model.addDog(edited, it) else model.saveDog(edited, it) } },
+            onDelete = { model.deleteDog(snapshot.group.id, dog.id, dogRequest.start(closeDog)) },
             deleteHint = when {
                 isNew -> null
                 !canManageTodos -> "반려견 삭제는 그룹장만 할 수 있어요."
                 snapshot.dogs.size <= 1 -> "마지막 반려견은 삭제할 수 없어요."
                 else -> null
-            })
+            }, saving = dogRequest.saving, blocked = ui.busy || ui.syncing, error = dogRequest.error)
     }
     if (editingProfile) {
         val me = snapshot.members.find { it.user_id == account.uid }
+        val closeProfile = { profileRequest.reset(); editingProfile = false }
         MyProfileDialog(snapshot.user.name, ProfilePhotoState(profileFile(me?.photo.orEmpty()), !me?.photo.isNullOrBlank(), ui.busy || ui.syncing,
             onPick = { uri -> model.perform { profiles.upload(uri, null) } }, onRemove = { model.perform { profiles.remove(null) } }),
-            onSaveName = { model.updateMyName(snapshot.group.id, it); editingProfile = false }, onDismiss = { editingProfile = false })
+            onSaveName = { model.updateMyName(snapshot.group.id, it, profileRequest.start(closeProfile)) }, onDismiss = closeProfile,
+            saving = profileRequest.saving, blocked = ui.busy || ui.syncing, error = profileRequest.error)
     }
 }
 
-@Composable private fun DogDialog(dog: Dog, isNew: Boolean, canDelete: Boolean, linkedTodos: Int, photo: ProfilePhotoState?,
-    onDismiss: () -> Unit, onSave: (Dog) -> Unit, onDelete: () -> Unit, deleteHint: String?) {
-    var confirmDelete by remember { mutableStateOf(false) }
-    if (confirmDelete) {
-        AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = MaterialTheme.colorScheme.background,
-            title = { Text("${dog.name}을(를) 삭제할까요?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text(listOfNotNull(
-                if (linkedTodos > 0) "${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요." else null,
-                "태그된 사진은 '공통'으로 옮겨지고, 지난 완료 기록은 남아요.",
-                "삭제하면 되돌릴 수 없어요.").joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }, Modifier.testTag("confirm-delete-dog")) {
-                Text("삭제", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } })
-        return
+/** Progress and failure lines for an edit dialog that stays open until the server answers. */
+@Composable internal fun DialogRequestStatus(saving: Boolean, blocked: Boolean, error: String?) {
+    val quiet = DogsTheme.colors.textTertiary
+    when {
+        // Closing the dialog does not cancel what was already sent, so say so instead of offering "취소".
+        saving -> Text("처리하고 있어요. 창을 닫아도 요청은 계속 진행돼요.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        blocked -> Text("연결 확인이나 다른 저장이 끝나면 저장할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = quiet)
     }
+    if (error != null) Text(error, Modifier.testTag("dialog-error"), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error)
+}
+
+/**
+ * [saving]: this dialog's own request is on its way. [blocked]: the group is reconnecting or busy with another write,
+ * so nothing can be sent yet. [error]: why this dialog's last request failed. Closing is always allowed.
+ */
+@Composable internal fun DogDialog(dog: Dog, isNew: Boolean, canDelete: Boolean, linkedTodos: Int, photo: ProfilePhotoState?,
+    onDismiss: () -> Unit, onSave: (Dog) -> Unit, onDelete: () -> Unit, deleteHint: String?,
+    saving: Boolean = false, blocked: Boolean = false, error: String? = null) {
+    // Kept above the delete confirmation so what was typed is still there when the confirmation is cancelled or fails.
     var name by remember { mutableStateOf(dog.name) }
     var breed by remember { mutableStateOf(dog.breed) }
     var birth by remember { mutableStateOf(dog.birth.orEmpty()) }
     var weight by remember { mutableStateOf(dog.weight?.toString().orEmpty()) }
-    var error by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    // While a request is out, the fields are locked: a later edit would otherwise be dropped when the dialog closes.
+    val editable = !saving
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
         title = { Text(if (isNew) "반려견 추가" else "반려견 정보", style = MaterialTheme.typography.titleLarge) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (photo != null) ProfilePhotoEditor(dog.name, photo, dogId = dog.id)
             else if (isNew) Text("사진은 추가한 뒤 정보 수정에서 등록할 수 있어요.", style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
-            DogsTextField("이름", name, { name = it.take(20) }, isError = error && name.isBlank())
-            DogsTextField("견종 (선택)", breed, { breed = it.take(60) })
-            DogsTextField("생일 (선택)", birth, { birth = it.take(10) }, placeholder = "2021-03-14")
-            DogsTextField("체중 kg (선택)", weight, { weight = it.take(8) }, placeholder = "3.2",
-                error = if (error) "이름, 생일(YYYY-MM-DD) 또는 체중(0~200)을 확인해 주세요." else null)
-            if (canDelete) TextLink("이 반려견 삭제", { confirmDelete = true }, Modifier.testTag("delete-dog"),
+            DogsTextField("이름", name, { name = it.take(20) }, enabled = editable, isError = invalid && name.isBlank())
+            DogsTextField("견종 (선택)", breed, { breed = it.take(60) }, enabled = editable)
+            DogsTextField("생일 (선택)", birth, { birth = it.take(10) }, enabled = editable, placeholder = "2021-03-14")
+            DogsTextField("체중 kg (선택)", weight, { weight = it.take(8) }, enabled = editable, placeholder = "3.2",
+                error = if (invalid) "이름, 생일(YYYY-MM-DD) 또는 체중(0~200)을 확인해 주세요." else null)
+            if (canDelete) TextLink("이 반려견 삭제", { confirmDelete = true }, Modifier.testTag("delete-dog"), enabled = !saving && !blocked,
                 color = MaterialTheme.colorScheme.error, trailing = DogsIcons.Trash)
             else deleteHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary) }
+            DialogRequestStatus(saving, blocked, error)
         }
     }, confirmButton = { PrimaryButton(if (isNew) "추가" else "저장", {
         val parsedWeight = weight.toDoubleOrNull()
         val valid = name.isNotBlank() && (birth.isBlank() || runCatching { LocalDate.parse(birth) }.isSuccess) &&
             (weight.isBlank() || (parsedWeight != null && parsedWeight > 0 && parsedWeight <= 200))
-        if (valid) onSave(dog.copy(name = name.trim(), breed = breed.trim(), birth = birth.ifBlank { null }, weight = parsedWeight)) else error = true
-    }) }, dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } })
+        if (valid) { invalid = false; onSave(dog.copy(name = name.trim(), breed = breed.trim(), birth = birth.ifBlank { null }, weight = parsedWeight)) }
+        else invalid = true
+    }, Modifier.testTag("save-dog"), enabled = !saving && !blocked) },
+        dismissButton = { TextButton(onClick = onDismiss, Modifier.testTag("close-dog")) { Text(if (saving) "닫기" else "취소") } })
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = MaterialTheme.colorScheme.background,
+        title = { Text("${dog.name.withObjectParticle()} 삭제할까요?", style = MaterialTheme.typography.titleLarge) },
+        text = { Text(listOfNotNull(
+            if (linkedTodos > 0) "${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요." else null,
+            "태그된 사진은 '공통'으로 옮겨지고, 지난 완료 기록은 남아요.",
+            "삭제하면 되돌릴 수 없어요.").joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
+        // The connection can drop while this confirmation is open; a delete that cannot be sent stays unavailable.
+        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }, Modifier.testTag("confirm-delete-dog"),
+            enabled = !saving && !blocked, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Text("삭제") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }, Modifier.testTag("cancel-delete-dog")) { Text("취소") } })
 }

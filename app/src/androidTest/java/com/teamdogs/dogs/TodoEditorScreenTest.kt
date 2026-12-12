@@ -63,7 +63,7 @@ class TodoEditorScreenTest {
         var selected:Todo?=null
         val snapshot=GroupSnapshot(User(id="me"),Group(id="g",leader_id="me"),emptyList(),emptyList(),listOf(todo),emptyList(),"2026-11-29")
         compose.setContent { DOGSTheme { TodoManagementDialog(snapshot,{selected=it},{}) } }
-        compose.onNodeWithText("월·수 반복 · 19:00").assertExists()
+        compose.onNodeWithText("월·수 반복 19:00").assertExists()
         compose.onNodeWithTag("manage-todo-t").performClick();assertEquals(todo,selected)
     }
     private fun showTodoTab(leader:Boolean,onAdd:()->Unit,onEdit:(String)->Unit,onManage:()->Unit,onToggle:(String)->Unit) {
