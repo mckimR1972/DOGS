@@ -48,7 +48,7 @@ class LoginScreenTest {
     @Test fun failedSignInShowsMessageAndAllowsRetry() {
         var clicks = 0
         compose.setContent {
-            DOGSTheme { LoginScreen(AuthUiState(message = "다시 시도해 주세요."), { clicks++ }, {}) }
+            DOGSTheme { LoginScreen(AuthUiState(message = LocalizedMessage("다시 시도해 주세요.", "Try again.")), { clicks++ }, {}) }
         }
         compose.onNodeWithText("다시 시도해 주세요.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Google로 로그인").performScrollTo().performClick()

@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             Switch(state.enabled,onEnabled,Modifier.testTag("family-push-toggle"))
         }
         Text(stringResource(R.string.dogs_requests_suggestions_and_schedule_changes),style=MaterialTheme.typography.bodySmall)
-        Text(state.message,style=MaterialTheme.typography.bodySmall)
+        Text(state.message.text(),style=MaterialTheme.typography.bodySmall)
         // Registration retries by itself; the manual retry only shows while it is failing.
         if(state.retry)TextButton(onClick=onRetry) {Text(stringResource(R.string.dogs_check_connection))}
         if(timeAlerts!=null) {

@@ -85,14 +85,14 @@ private fun AuthFeedback(state: AuthUiState) {
             Text(localized("처리 중이에요…", "Working…"), style = MaterialTheme.typography.bodySmall)
         }
     }
-    state.message?.let {
+    state.message?.text()?.let {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(DogsIcons.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("authError"))
         }
     }
-    state.notice?.let {
+    state.notice?.text()?.let {
         Banner(attention = false, icon = DogsIcons.Check) {
             Text(it, Modifier.testTag("authNotice"), style = MaterialTheme.typography.bodyMedium,
                 color = DogsTheme.colors.onDoneContainer)
@@ -191,7 +191,7 @@ private fun SignUpContent(state: AuthUiState, submit: (String, String, String, S
     Text(stringResource(R.string.dogs_we_ll_email_you_a_verification_link),
         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     if (attempted && validationError != null) {
-        Text(validationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+        Text(validationError.text(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("signupValidationError"))
     }
     PrimaryButton(if (state.isLoading) stringResource(R.string.dogs_sending_628) else stringResource(R.string.dogs_send_email), {

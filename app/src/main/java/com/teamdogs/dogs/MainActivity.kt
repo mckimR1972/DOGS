@@ -182,25 +182,30 @@ class MainActivity : ComponentActivity() {
                     val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
                     authViewModel.signInWithGoogle(googleCredential.idToken)
                 } else {
-                    authViewModel.finishAction(localized("지원하지 않는 로그인 응답입니다. 다시 시도해 주세요.", "Unsupported sign-in response. Try again."))
+                    authViewModel.finishAction(LocalizedMessage("지원하지 않는 로그인 응답입니다. 다시 시도해 주세요.", "Unsupported sign-in response. Try again."))
                 }
             } catch (_: GetCredentialCancellationException) {
-                authViewModel.finishAction(localized("로그인을 취소했어요. 준비되면 다시 눌러 주세요.", "Sign-in canceled. Try again when ready."))
+                authViewModel.finishAction(LocalizedMessage("로그인을 취소했어요. 준비되면 다시 눌러 주세요.", "Sign-in canceled. Try again when ready."))
             } catch (_: NoCredentialException) {
-                authViewModel.finishAction(localized("기기에 Google 계정을 추가한 뒤 다시 시도해 주세요.", "Add a Google account to this device and try again."))
+                authViewModel.finishAction(LocalizedMessage("기기에 Google 계정을 추가한 뒤 다시 시도해 주세요.", "Add a Google account to this device and try again."))
             } catch (_: GoogleIdTokenParsingException) {
-                authViewModel.finishAction(localized("Google 로그인 정보를 읽지 못했어요. 다시 시도해 주세요.", "Could not read your Google sign-in details. Try again."))
+                authViewModel.finishAction(LocalizedMessage("Google 로그인 정보를 읽지 못했어요. 다시 시도해 주세요.", "Could not read your Google sign-in details. Try again."))
             } catch (_: GetCredentialException) {
                 // The SHA-1 hint is something only a developer can act on, so it stays out of release builds.
                 authViewModel.finishAction(
-                    localized("Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요.", "Could not open Google sign-in. Check your connection and Google Play services, then try again.") +
-                        if (BuildConfig.DEBUG) localized("\n(개발용) Firebase의 SHA-1 설정도 확인해 주세요.", "\n(Dev) Check the Firebase SHA-1 configuration.") else "",
+                    if (BuildConfig.DEBUG) LocalizedMessage(
+                        "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요.\n(개발용) Firebase의 SHA-1 설정도 확인해 주세요.",
+                        "Could not open Google sign-in. Check your connection and Google Play services, then try again.\n(Dev) Check the Firebase SHA-1 configuration.",
+                    ) else LocalizedMessage(
+                        "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요.",
+                        "Could not open Google sign-in. Check your connection and Google Play services, then try again.",
+                    ),
                 )
             } catch (error: CancellationException) {
                 authViewModel.finishAction()
                 throw error
             } catch (_: Exception) {
-                authViewModel.finishAction(localized("로그인을 시작하지 못했어요. 앱을 다시 열고 시도해 주세요.", "Could not start sign-in. Reopen the app and try again."))
+                authViewModel.finishAction(LocalizedMessage("로그인을 시작하지 못했어요. 앱을 다시 열고 시도해 주세요.", "Could not start sign-in. Reopen the app and try again."))
             }
         }
     }
@@ -214,7 +219,7 @@ class MainActivity : ComponentActivity() {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 authViewModel.finishAction()
             } catch (_: ClearCredentialException) {
-                authViewModel.finishAction(localized("로그아웃됐어요. 다음 로그인에서 계정을 다시 확인해 주세요.", "Signed out. Check your account next time you sign in."))
+                authViewModel.finishAction(LocalizedMessage("로그아웃됐어요. 다음 로그인에서 계정을 다시 확인해 주세요.", "Signed out. Check your account next time you sign in."))
             } catch (error: CancellationException) {
                 authViewModel.finishAction()
                 throw error
