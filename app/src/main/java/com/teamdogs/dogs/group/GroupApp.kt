@@ -1,6 +1,7 @@
 package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.AppLanguage
 import com.teamdogs.dogs.R
 import com.teamdogs.dogs.localized
 import com.teamdogs.dogs.push.*
@@ -164,7 +165,8 @@ internal fun dogDialogGone(isNew: Boolean, dogId: String, dogs: List<Dog>, serve
 fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit,
     onTestNotification: () -> Unit, onExit: () -> Unit,
     pendingPush: PushTarget? = null, onPushConsumed: () -> Unit = {}) {
-    val context = LocalContext.current.applicationContext
+    val uiContext = LocalContext.current
+    val context = uiContext.applicationContext
     val modelStore = remember(account.uid) { ViewModelStore() }
     DisposableEffect(modelStore) { onDispose { modelStore.clear() } }
     val model = remember(modelStore) { ViewModelProvider(modelStore, object : ViewModelProvider.Factory {
@@ -201,7 +203,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     }
     LaunchedEffect(pendingPush,ui.initialized,snapshot?.group?.id,ui.syncing) {
         if(pendingPush!=null && ui.initialized && !ui.syncing && (pendingPush.uid!=account.uid || snapshot==null)) {
-            android.widget.Toast.makeText(context,localized("현재 계정·그룹에서 열 수 없는 알림이에요.", "This alert is unavailable for this account or group."),android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context,uiContext.getString(R.string.dogs_push_alert_unavailable),android.widget.Toast.LENGTH_SHORT).show()
             onPushConsumed()
         }
     }
@@ -265,7 +267,8 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             tasks = snapshot.todos.filter { it.isDue(LocalDate.parse(snapshot.day)) }.map { todo ->
                 val log = snapshot.logs.find { it.todo_id == todo.id }
                 CareTask(todo.id, todo.title, todo.due_at, todo.dog_id.orEmpty(),
-                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(", ") else localized("${snapshot.memberName(log.done_by)} 완료", "Done by ${snapshot.memberName(log.done_by)}"), log != null)
+                    if (log == null) listOf(todo.repeat_rule.label(), todo.note).filter { it.isNotBlank() }.joinToString(", ")
+                    else uiContext.getString(R.string.dogs_done_by, snapshot.memberName(log.done_by)), log != null)
             }, photos = localPhotos.filter { photo -> snapshot.dogs.any { it.id == photo.petId } }, day = snapshot.day))
     }
     val photoModel = rememberPhotoModel(account.uid, snapshot.group.id)
@@ -313,12 +316,12 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     val noticeScope = rememberCoroutineScope()
     fun openRequests(){careModel.clearMessage();careListReceived=true;carePage="list";careSelected=null}
     fun openNotification(notice:Notification){
-        if(notice.group_id!=snapshot.group.id){noticeInfo=localized("이전 그룹의 알림이에요. 현재는 상세 내용을 열 수 없어요.", "This alert is from a previous group. Details are unavailable.");return}
+        if(notice.group_id!=snapshot.group.id){noticeInfo=uiContext.getString(R.string.dogs_notification_from_previous_group);return}
         careModel.read(notice)
         when(notice.type){
-            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo=localized("요청을 찾을 수 없어요. 연결 상태를 확인해 주세요.", "Request not found. Check your connection.")}
-            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo=localized("제안을 찾을 수 없어요.", "Suggestion not found.")}
-            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo=listOf(todo.title,todo.scheduleText(),todo.note).filter{it.isNotBlank()}.joinToString("\n")}?:run{noticeInfo=localized("이미 삭제된 일정이에요.", "This schedule was deleted.")}
+            "care_request","care_result" -> if(careUi.data.requests.any{it.id==notice.ref_id}){careSelected=notice.ref_id;carePage="detail"}else{noticeInfo=uiContext.getString(R.string.dogs_notification_care_request_missing)}
+            "change_request","change_result" -> if(snapshot.changes.any{it.id==notice.ref_id}){carePage="";selectedChange=notice.ref_id;changeModel.clearMessage()}else{noticeInfo=uiContext.getString(R.string.dogs_notification_suggestion_missing)}
+            "todo_created","todo_changed" -> snapshot.todos.find{it.id==notice.ref_id}?.let{todo->noticeInfo=listOf(todo.title,todo.scheduleText(),todo.note).filter{it.isNotBlank()}.joinToString("\n")}?:run{noticeInfo=uiContext.getString(R.string.dogs_notification_schedule_deleted)}
             "todo_due" -> {
                 val todo=snapshot.todos.find{it.id==notice.ref_id}
                 val day=notice.occurrence_day.ifBlank{snapshot.day}
@@ -341,10 +344,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         try {
             val notice=FirebaseFirestore.getInstance().document("users/${account.uid}/notifications/${target.notificationId}")
                 .get(Source.SERVER).awaitGroup().toObject(Notification::class.java)
-            if(notice==null)noticeInfo=localized("알림을 찾을 수 없어요.", "Notification not found.") else openNotification(notice.copy(id=target.notificationId))
+            if(notice==null)noticeInfo=uiContext.getString(R.string.dogs_notification_missing) else openNotification(notice.copy(id=target.notificationId))
             onPushConsumed()
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){carePage="notifications";noticeInfo=localized("알림을 열지 못했어요. 인터넷 연결 후 알림함에서 다시 확인해 주세요.", "Reconnect and open this notification from your inbox.");onPushConsumed()}
+        catch(_:Exception){carePage="notifications";noticeInfo=uiContext.getString(R.string.dogs_notification_open_failed);onPushConsumed()}
     }
     var editingProfile by remember(snapshot.group.id) { mutableStateOf(false) }
     var editingDog by remember(snapshot.group.id) { mutableStateOf<Pair<Dog, Boolean>?>(null) } // dog to isNew
@@ -516,9 +519,9 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
     }, Modifier.testTag("save-dog"), enabled = !saving && !blocked) },
         dismissButton = { TextButton(onClick = onDismiss, Modifier.testTag("close-dog")) { Text(if (saving) stringResource(R.string.dogs_close) else stringResource(R.string.dogs_cancel)) } })
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = MaterialTheme.colorScheme.background,
-        title = { Text(localized("${dog.name.withObjectParticle()} 삭제할까요?", "Remove ${dog.name}?"), style = MaterialTheme.typography.titleLarge) },
+        title = { Text(stringResource(R.string.dogs_remove_dog_confirmation, if (AppLanguage.english) dog.name else dog.name.withObjectParticle()), style = MaterialTheme.typography.titleLarge) },
         text = { Text(listOfNotNull(
-            if (linkedTodos > 0) localized("${dog.name}의 돌봄 일정 ${linkedTodos}개도 함께 삭제돼요.", "Schedules to delete for ${dog.name}: $linkedTodos.") else null,
+            if (linkedTodos > 0) stringResource(R.string.dogs_remove_dog_linked_schedules, dog.name, linkedTodos) else null,
             stringResource(R.string.dogs_tagged_photos_move_to_shared_past_care),
             stringResource(R.string.dogs_this_can_t_be_undone)).joinToString("\n"), style = MaterialTheme.typography.bodyMedium) },
         // The connection can drop while this confirmation is open; a delete that cannot be sent stays unavailable.

@@ -2,7 +2,6 @@ package com.teamdogs.dogs.ui.components
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -170,13 +169,14 @@ private fun Initial(name: String, bg: Color, fg: Color, size: Dp, modifier: Modi
 /** Dog filter chip: 40dp, avatar 32dp, selected = inverse surface. */
 @Composable
 fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, dogId: String? = null) {
+    val selectionDescription = stringResource(if (selected) R.string.dogs_selected else R.string.dogs_not_selected)
     val scheme = MaterialTheme.colorScheme
     val bg = if (selected) scheme.inverseSurface else scheme.surfaceContainerLowest
     val fg = if (selected) scheme.inverseOnSurface else scheme.onSurfaceVariant
     Row(modifier.heightIn(min = 40.dp).clip(CircleShape).background(bg)
         .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
         .clickable(role = Role.Tab, onClick = onClick)
-        .semantics { stateDescription = if (selected) localized("선택됨", "Selected") else localized("선택 안 됨", "Not selected") }
+        .semantics { stateDescription = selectionDescription }
         .padding(start = if (dogId != null) 4.dp else 16.dp, end = if (dogId != null) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (dogId != null) DogAvatar(label, dogId, 32.dp)
@@ -311,7 +311,7 @@ fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: 
     val c = DogsTheme.colors
     Row(modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(time.ifBlank { stringResource(R.string.dogs_anytime_657) }, Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+        Text(time.ifBlank { stringResource(R.string.dogs_task_without_time) }, Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
             fontWeight = FontWeight.SemiBold, color = if (late && !done) c.attention else c.textTertiary)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -326,13 +326,17 @@ fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: 
         }
         onEdit?.let { edit ->
             IconButton(onClick = edit, enabled = enabled, modifier = if (editTag != null) Modifier.testTag(editTag) else Modifier) {
-                Icon(DogsIcons.Edit, localized("$title 수정", "Edit $title"), tint = c.textTertiary)
+                Icon(DogsIcons.Edit, stringResource(R.string.dogs_task_row_item_edit, title), tint = c.textTertiary)
             }
         }
         val tagged = if (toggleTag != null) Modifier.testTag(toggleTag) else Modifier
-        if (done && doneText != null) Box(tagged.heightIn(min = 48.dp).clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = stringResource(R.string.dogs_undo), onClick = onToggle)
-            .semantics { stateDescription = localized("완료됨", "Completed") }, contentAlignment = Alignment.Center) { DoneBadge(doneText) }
-        else CheckRing(done, late, onToggle, if (done) localized("$title 완료 취소", "Undo $title") else localized("$title 완료", "Complete $title"), tagged, enabled)
+        if (done && doneText != null) {
+            val completedDescription = stringResource(R.string.dogs_completed)
+            Box(tagged.heightIn(min = 48.dp).clip(CircleShape)
+                .clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = stringResource(R.string.dogs_undo), onClick = onToggle)
+                .semantics { stateDescription = completedDescription }, contentAlignment = Alignment.Center) { DoneBadge(doneText) }
+        } else {
+            CheckRing(done, late, onToggle, if (done) stringResource(R.string.dogs_task_row_item_undo, title) else stringResource(R.string.dogs_complete, title), tagged, enabled)
+        }
     }
 }

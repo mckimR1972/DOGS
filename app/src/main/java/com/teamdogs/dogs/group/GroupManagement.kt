@@ -84,7 +84,7 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
             }
             if (isLeader && others.isNotEmpty()) {
                 ListDivider()
-                Text(stringResource(R.string.dogs_transfer_ownership_198), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.dogs_transfer_group_ownership_heading), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.dogs_you_ll_become_a_member_the_current), style = MaterialTheme.typography.bodyMedium, color = quiet)
                 Column {
                     others.forEach { member ->
@@ -114,7 +114,7 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
         AlertDialog(onDismissRequest = { if (!ui.busy) confirm = null }, containerColor = MaterialTheme.colorScheme.background,
             title = { Text(if (action == "transfer") stringResource(R.string.dogs_transfer_ownership) else stringResource(R.string.dogs_leave_this_group), style = MaterialTheme.typography.titleLarge) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (action == "transfer") localized("${selected?.let(snapshot::memberName)}님이 그룹장이 되고 나는 일반 멤버가 돼요. 기존 초대 코드는 사용할 수 없게 돼요.", "${selected?.let(snapshot::memberName)} will become the owner. You’ll become a member and the invite code will expire.")
+                Text(if (action == "transfer") stringResource(R.string.dogs_transfer_ownership_confirmation, selected?.let(snapshot::memberName).toString())
                     else if (lastLeader) stringResource(R.string.dogs_when_the_last_member_leaves_the_group)
                     else stringResource(R.string.dogs_you_ll_lose_access_to_group_photos), style = MaterialTheme.typography.bodyMedium)
                 ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

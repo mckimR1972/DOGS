@@ -108,7 +108,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
         IconButton(onClick={model.selectDay(LocalDate.parse(ui.day).minusDays(1).toString())}){Icon(DogsIcons.ChevronLeft,stringResource(R.string.dogs_previous_day))}
         TextButton(onClick={chooseDay=true},modifier=Modifier.weight(1f)){
             val d=LocalDate.parse(ui.day)
-            Text((if(ui.day==snapshot.group.today()) stringResource(R.string.dogs_today) else "")+d.format(DateTimeFormatter.ofPattern(localized("M월 d일 EEEE", "EEEE, MMM d"),AppLanguage.locale)),
+            Text((if(ui.day==snapshot.group.today()) stringResource(R.string.dogs_today) else "")+d.format(DateTimeFormatter.ofPattern(stringResource(R.string.dogs_full_date_pattern),AppLanguage.locale)),
                 style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurface)
         }
         IconButton(onClick={model.selectDay(LocalDate.parse(ui.day).plusDays(1).toString())},enabled=ui.day<snapshot.group.today()){Icon(DogsIcons.ChevronRight,stringResource(R.string.dogs_next_day))}
@@ -144,12 +144,12 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
         model.save(record){adding=false;onChanged()}
     })
     remove?.let{item->AlertDialog(onDismissRequest={if(!ui.saving)remove=null},title={Text(if(item.todoId==null)stringResource(R.string.dogs_delete_this_entry) else stringResource(R.string.dogs_undo_completion))},
-        text={Column{Text(localized("${item.title} 기록이 돌봄 기록에서 사라져요.", "“${item.title}” will be removed from the care log."));ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
+        text={Column{Text(stringResource(R.string.dogs_care_log_remove_entry_confirmation, item.title));ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
         confirmButton={TextButton(onClick={model.remove(item){remove=null;onChanged()}},enabled=!ui.saving && !ui.syncing,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(stringResource(R.string.dogs_confirm))}},
         dismissButton={TextButton(onClick={remove=null},enabled=!ui.saving && !ui.syncing){Text(stringResource(R.string.dogs_cancel))}})}
     if(chooseDay){var day by remember{mutableStateOf(ui.day)};var invalid by remember{mutableStateOf(false)}
         AlertDialog(onDismissRequest={chooseDay=false},title={Text(stringResource(R.string.dogs_care_log_date))},text={Column{
-            OutlinedTextField(day,{day=it.take(10)},label={Text(stringResource(R.string.dogs_date_yyyy_mm_dd_44))},singleLine=true,shape=MaterialTheme.shapes.medium)
+            OutlinedTextField(day,{day=it.take(10)},label={Text(stringResource(R.string.dogs_care_log_date_input))},singleLine=true,shape=MaterialTheme.shapes.medium)
             if(invalid)Text(stringResource(R.string.dogs_enter_today_s_date_or_an_earlier))
         }},confirmButton={TextButton(onClick={val parsed=runCatching{LocalDate.parse(day)}.getOrNull()
             if(parsed==null || parsed.year<1 || parsed>LocalDate.parse(snapshot.group.today()))invalid=true else{model.selectDay(day);chooseDay=false}}){Text(stringResource(R.string.dogs_view))}},
@@ -157,6 +157,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
     }
 }
 @Composable internal fun CareRecordDialog(group:GroupSnapshot,uid:String,selectedDog:String,saving:Boolean,serverError:String?,onDismiss:()->Unit,onSave:(CareRecord)->Unit){
+    val invalidDetails = stringResource(R.string.dogs_care_log_invalid_details)
     val now=remember{LocalDateTime.now(ZoneId.of(group.group.timezone))}
     val id=rememberSaveable{UUID.randomUUID().toString()}
     var title by rememberSaveable{mutableStateOf("")}
@@ -178,7 +179,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
         }
     },confirmButton={Button(enabled=!saving,shape=androidx.compose.foundation.shape.CircleShape,onClick={
         val instant=runCatching{LocalDate.parse(day).also { require(it.year in 1..9999) }.atTime(LocalTime.parse(time)).atZone(ZoneId.of(group.group.timezone)).toInstant()}.getOrNull()
-        if(title.isBlank() || instant==null || instant>Instant.now())error=localized("내용과 실제로 한 날짜·시각을 확인해 주세요. 미래 시각은 기록할 수 없어요.", "Check the details, date and time. You can’t log future care.")
+            if(title.isBlank() || instant==null || instant>Instant.now())error=invalidDetails
         else{error=null;onSave(CareRecord(id,group.group.id,title.trim(),dog.ifBlank{null},uid,Timestamp(Date.from(instant))))}
     }){Text(if(saving)stringResource(R.string.dogs_saving) else stringResource(R.string.dogs_save_entry))}},dismissButton={TextButton(onClick=onDismiss,enabled=!saving){Text(stringResource(R.string.dogs_cancel))}})
 }

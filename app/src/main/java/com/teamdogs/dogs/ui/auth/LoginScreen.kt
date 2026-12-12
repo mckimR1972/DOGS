@@ -2,7 +2,6 @@ package com.teamdogs.dogs.ui.auth
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -47,7 +46,7 @@ fun LoginScreen(
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = if (login) 1000.dp else 480.dp).fillMaxSize()) {
-                if (subPage) BackTopBar(if (state.page == AuthPage.SIGN_UP) stringResource(R.string.dogs_sign_up) else stringResource(R.string.dogs_forgot_password_611),
+                if (subPage) BackTopBar(if (state.page == AuthPage.SIGN_UP) stringResource(R.string.dogs_sign_up) else stringResource(R.string.dogs_password_reset_heading),
                     onBack = { onNavigate(AuthPage.LOGIN) }, enabled = !state.isLoading)
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -58,7 +57,7 @@ fun LoginScreen(
                         verify -> VerificationContent(state, onSignOut, onResendVerification, onCheckVerification)
                         state.signupComplete && state.user != null -> SignupCompleteContent(state, onContinueAfterSignup)
                         state.user != null -> {
-                            Headline(stringResource(R.string.dogs_signed_in), localized("${state.user.name}님, 반가워요!", "Welcome, ${state.user.name}!"))
+                            Headline(stringResource(R.string.dogs_signed_in), stringResource(R.string.dogs_signed_in_welcome, state.user.name))
                             Text(state.user.email, style = MaterialTheme.typography.bodyMedium)
                             PrimaryButton(stringResource(R.string.dogs_sign_out), onSignOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
                         }
@@ -82,7 +81,7 @@ private fun AuthFeedback(state: AuthUiState) {
     if (state.isLoading) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(localized("처리 중이에요…", "Working…"), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.dogs_working), style = MaterialTheme.typography.bodySmall)
         }
     }
     state.message?.text()?.let {
@@ -194,7 +193,7 @@ private fun SignUpContent(state: AuthUiState, submit: (String, String, String, S
         Text(validationError.text(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("signupValidationError"))
     }
-    PrimaryButton(if (state.isLoading) stringResource(R.string.dogs_sending_628) else stringResource(R.string.dogs_send_email), {
+    PrimaryButton(if (state.isLoading) stringResource(R.string.dogs_requesting_verification_email) else stringResource(R.string.dogs_send_email), {
         attempted = true
         focusManager.clearFocus()
         if (validationError == null) submit(name, email, password, confirmation)
@@ -226,7 +225,7 @@ private fun ResetContent(state: AuthUiState, navigate: (AuthPage) -> Unit, reset
     Headline(stringResource(R.string.dogs_reset_password), stringResource(R.string.dogs_we_ll_email_a_reset_link_set))
     DogsTextField(stringResource(R.string.dogs_email), email, { email = it }, fieldModifier = Modifier.testTag("resetEmail"),
         enabled = !state.isLoading, email = true)
-    PrimaryButton(if (state.resetCooldown > 0) localized("${state.resetCooldown}초 후 다시 보내기", "Resend in ${state.resetCooldown}s") else stringResource(R.string.dogs_send_reset_link),
+    PrimaryButton(if (state.resetCooldown > 0) stringResource(R.string.dogs_auth_resend_countdown, state.resetCooldown) else stringResource(R.string.dogs_send_reset_link),
         { reset(email) }, Modifier.fillMaxWidth(),
         enabled = !state.isLoading && state.resetCooldown == 0 && AuthValidation.email(email))
     TextLink(stringResource(R.string.dogs_back_to_sign_in), { navigate(AuthPage.LOGIN) }, Modifier.fillMaxWidth(), enabled = !state.isLoading)
@@ -241,7 +240,7 @@ private fun VerificationContent(state: AuthUiState, signOut: () -> Unit, resend:
     Text(stringResource(R.string.dogs_open_the_link_in_your_email_then),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     PrimaryButton(stringResource(R.string.dogs_check_status), check, Modifier.fillMaxWidth(), enabled = !state.isLoading)
-    SecondaryButton(if (state.verificationCooldown > 0) localized("${state.verificationCooldown}초 후 다시 보내기", "Resend in ${state.verificationCooldown}s") else stringResource(R.string.dogs_resend_email),
+    SecondaryButton(if (state.verificationCooldown > 0) stringResource(R.string.dogs_auth_resend_countdown, state.verificationCooldown) else stringResource(R.string.dogs_resend_email),
         resend, Modifier.fillMaxWidth(), enabled = !state.isLoading && state.verificationCooldown == 0)
     Text(stringResource(R.string.dogs_check_your_spam_folder_if_you_don), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
     TextLink(stringResource(R.string.dogs_use_another_account), signOut, Modifier.fillMaxWidth(), enabled = !state.isLoading)
@@ -261,7 +260,7 @@ private fun SignupCompleteContent(state: AuthUiState, continueToApp: () -> Unit)
 
 @Composable
 private fun StepLabel(number: Int, title: String) {
-    Text(localized("$number / 3 · $title", "Step $number of 3: $title"), style = MaterialTheme.typography.labelLarge, color = DogsTheme.colors.textTertiary)
+    Text(stringResource(R.string.dogs_auth_signup_step, number, title), style = MaterialTheme.typography.labelLarge, color = DogsTheme.colors.textTertiary)
 }
 
 @Preview(showBackground = true)

@@ -2,7 +2,6 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,16 +31,16 @@ fun ProfilePhotoEditor(name: String, state: ProfilePhotoState, dogId: String? = 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         val avatar = Modifier.size(72.dp).clip(CircleShape)
         when {
-            state.localPath != null -> LocalPhoto(state.localPath, localized("$name 프로필 사진", "$name’s profile photo"), avatar)
+            state.localPath != null -> LocalPhoto(state.localPath, stringResource(R.string.dogs_named_profile_photo_description, name), avatar)
             dogId != null -> DogAvatar(name, dogId, 72.dp)
             else -> PersonAvatar(name, 72.dp)
         }
         Column {
-            TextLink(if (state.hasPhoto) localized("사진 변경", "Change photo") else localized("사진 등록", "Add photo"),
+            TextLink(if (state.hasPhoto) stringResource(R.string.dogs_change_photo) else stringResource(R.string.dogs_profile_photo_editor_add_photo),
                 { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 Modifier.testTag("pick-profile-photo"), enabled = !state.busy)
             if (state.hasPhoto) TextLink(stringResource(R.string.dogs_remove_photo), state.onRemove, Modifier.testTag("remove-profile-photo"), enabled = !state.busy)
-            if (state.busy) Text(stringResource(R.string.dogs_saving_238), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            if (state.busy) Text(stringResource(R.string.dogs_saving_profile), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
         }
     }
     Text(stringResource(R.string.dogs_everyone_in_the_group_can_see_this), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)

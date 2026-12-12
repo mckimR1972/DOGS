@@ -94,7 +94,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                             Text(todo.title, style = MaterialTheme.typography.bodyLarge)
                             Text(todo.scheduleText(), style = MaterialTheme.typography.labelMedium,
                                 color = DogsTheme.colors.textTertiary)
-                            Text(snapshot.dogs.find { it.id == todo.dog_id }?.name ?: localized("그룹 공통", "Shared"), style = MaterialTheme.typography.labelMedium)
+                            Text(snapshot.dogs.find { it.id == todo.dog_id }?.name ?: stringResource(R.string.dogs_todo_change_detail_shared), style = MaterialTheme.typography.labelMedium)
                         }
                         TextLink(if(proposal) stringResource(R.string.dogs_suggest) else stringResource(R.string.dogs_edit), { onEdit(todo) }, Modifier.testTag("manage-todo-${todo.id}"))
                     }
@@ -106,6 +106,9 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
 @Composable internal fun TodoEditorDialog(todo: Todo, isNew: Boolean, dogs: List<Dog>, ui: TodoEditorState,
     onDismiss: () -> Unit, onSave: (Todo) -> Unit, onDelete: () -> Unit,
     proposal: Boolean = false, extraContent: (@Composable () -> Unit)? = null) {
+    val missingTitle = stringResource(R.string.dogs_task_title_required)
+    val invalidTime = stringResource(R.string.dogs_task_time_invalid)
+    val missingRepeatDays = stringResource(R.string.dogs_task_repeat_days_required)
     var title by rememberSaveable(todo.id) { mutableStateOf(todo.title) }
     var time by rememberSaveable(todo.id) { mutableStateOf(todo.due_at) }
     var dogId by rememberSaveable(todo.id) { mutableStateOf(todo.dog_id.orEmpty()) }
@@ -137,7 +140,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                 }
                 Text(stringResource(R.string.dogs_dog), style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = dogId.isBlank(), onClick = { dogId = "" }, enabled = !ui.saving, label = { Text(localized("그룹 공통", "Shared")) })
+                    FilterChip(selected = dogId.isBlank(), onClick = { dogId = "" }, enabled = !ui.saving, label = { Text(stringResource(R.string.dogs_todo_change_detail_shared)) })
                     dogs.forEach { dog -> FilterChip(selected = dog.id == dogId, onClick = { dogId = dog.id }, enabled = !ui.saving, label = { Text(dog.name) }) }
                 }
                 extraContent?.invoke()
@@ -146,15 +149,15 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                     else stringResource(R.string.dogs_changes_start_today_past_care_logs_stay), style = MaterialTheme.typography.bodySmall)
                 (error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("todo-error")) }
                 if (ui.saving) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stringResource(R.string.dogs_saving_to_server), style = MaterialTheme.typography.bodySmall) }
-                if (!isNew && !proposal) TextLink(stringResource(R.string.dogs_delete_schedule_324), { confirmDelete = true }, enabled = !ui.saving, color = MaterialTheme.colorScheme.error)
+                if (!isNew && !proposal) TextLink(stringResource(R.string.dogs_delete_recurring_schedule), { confirmDelete = true }, enabled = !ui.saving, color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = { PrimaryButton(if (ui.saving) stringResource(R.string.dogs_saving) else if (proposal) stringResource(R.string.dogs_send_suggestion) else stringResource(R.string.dogs_save_task), {
             val repeat = RepeatRule(frequency, if (frequency == "daily") emptyList() else days.sorted())
             val draft = todo.copy(title = title.trim(), due_at = time.trim(), dog_id = dogId.ifBlank { null }, repeat_rule = repeat)
             error = when {
-                draft.title.isBlank() -> localized("할 일 이름을 입력해 주세요.", "Enter a task name.")
-                !validOptionalTime(draft.due_at) -> localized("시간을 HH:mm 형식으로 입력하거나 비워 주세요.", "Use HH:mm or leave the time blank.")
-                frequency == "weekly" && days.isEmpty() -> localized("반복할 요일을 한 개 이상 선택해 주세요.", "Choose at least one day to repeat.")
+                    draft.title.isBlank() -> missingTitle
+                    !validOptionalTime(draft.due_at) -> invalidTime
+                    frequency == "weekly" && days.isEmpty() -> missingRepeatDays
                 else -> null
             }
             if (error == null) onSave(draft)
@@ -162,9 +165,9 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
     if (confirmDelete) AlertDialog(onDismissRequest = { if (!ui.saving) confirmDelete = false },
         containerColor = MaterialTheme.colorScheme.background, title = { Text(stringResource(R.string.dogs_delete_schedule)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(localized("‘${todo.title}’ 반복 일정이 삭제돼요. 이미 남긴 돌봄 기록은 유지돼요.", "This removes the recurring task “${todo.title}”. Past care logs stay intact."))
+            Text(stringResource(R.string.dogs_delete_recurring_task_confirmation, todo.title))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (ui.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-        } }, confirmButton = { TextButton(onClick = onDelete, enabled = !ui.saving) { Text(stringResource(R.string.dogs_delete_332)) } },
+        } }, confirmButton = { TextButton(onClick = onDelete, enabled = !ui.saving) { Text(stringResource(R.string.dogs_confirm_schedule_deletion)) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = !ui.saving, modifier = Modifier.testTag("cancel-todo-delete")) { Text(stringResource(R.string.dogs_cancel)) } })
 }

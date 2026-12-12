@@ -2,7 +2,6 @@ package com.teamdogs.dogs.prototype
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,7 +40,7 @@ fun SettingsScreen(
             onEditProfile?.let { TextLink(stringResource(R.string.dogs_edit_profile), it, Modifier.testTag("edit-profile"), trailing = DogsIcons.ChevronRight) }
 
             SectionHeader(stringResource(R.string.dogs_notifications))
-            Text(if (notificationsEnabled) stringResource(R.string.dogs_notifications_are_on_520) else stringResource(R.string.dogs_notifications_are_off_turn_them_on_for),
+            Text(if (notificationsEnabled) stringResource(R.string.dogs_device_notifications_enabled) else stringResource(R.string.dogs_notifications_are_off_turn_them_on_for),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(stringResource(R.string.dogs_permissions), onRequestNotifications, height = 44.dp)
@@ -52,8 +51,8 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 
             SectionHeader(stringResource(R.string.dogs_about))
-            Text(localized("버전 ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"), style = MaterialTheme.typography.bodyMedium)
-            Text(localized("오늘의 건강 팁: $HealthTipNotice", "Daily health tips: $HealthTipNotice"), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
+            Text(stringResource(R.string.dogs_app_version_label, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.dogs_daily_health_tip_disclaimer, HealthTipNotice), style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
 
             ListDivider(Modifier.padding(top = 8.dp))
             TextButton(onClick = onExit, modifier = Modifier.heightIn(min = 48.dp).testTag("sign-out"),

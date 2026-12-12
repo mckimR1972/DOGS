@@ -111,7 +111,7 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
                     ListDivider()
                     Text(request.base.changeTodo().title,style=MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Text(localized("${snapshot.memberName(request.proposer_id)}님의 제안", "From ${snapshot.memberName(request.proposer_id)}"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.dogs_todo_change_inbox_from, snapshot.memberName(request.proposer_id)),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                         Text(request.statusLabel(),style=MaterialTheme.typography.bodySmall,color=com.teamdogs.dogs.ui.theme.DogsTheme.colors.textTertiary)
                     }
                     TextLink(stringResource(R.string.dogs_details),{onSelect(request)},Modifier.testTag("change-${request.id}"),enabled=!ui.busy)
@@ -123,21 +123,23 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
     onResolve:(Boolean)->Unit,onDismiss:()->Unit,canRespond:Boolean=true) {
     var decision by remember(request.id){mutableStateOf<Boolean?>(null)}
     val leader=snapshot.group.leader_id==snapshot.user.id
+    val shared = stringResource(R.string.dogs_todo_change_detail_shared)
+    val formerDog = stringResource(R.string.dogs_former_dog)
     fun description(fields:Map<String,Any?>):String {
         val todo=fields.changeTodo()
-        val dog=if(todo.dog_id==null)localized("그룹 공통", "Shared") else snapshot.dogs.find{it.id==todo.dog_id}?.name ?: localized("이전 반려견", "Former dog")
+        val dog=if(todo.dog_id==null)shared else snapshot.dogs.find{it.id==todo.dog_id}?.name ?: formerDog
         return "${todo.title}\n${todo.scheduleText()}, $dog" + if(todo.note.isBlank())"" else "\n${todo.note}"
     }
     AlertDialog(onDismissRequest={if(!ui.busy)onDismiss()},containerColor=MaterialTheme.colorScheme.background,
         title={Text(stringResource(R.string.dogs_suggestions))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Text(request.statusLabel(),Modifier.testTag("change-status"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-                Text(localized("제안자: ${snapshot.memberName(request.proposer_id)}", "Suggested by ${snapshot.memberName(request.proposer_id)}"),style=MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.dogs_suggested_by, snapshot.memberName(request.proposer_id)),style=MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.dogs_before),style=MaterialTheme.typography.titleSmall);Text(description(request.base))
                 ListDivider();Text(stringResource(R.string.dogs_suggested_change),style=MaterialTheme.typography.titleSmall);Text(description(request.payload))
                 if(request.reason.isNotBlank()){Text(stringResource(R.string.dogs_reason),style=MaterialTheme.typography.titleSmall);Text(request.reason)}
                 if(request.resolution.isNotBlank())Text(systemMessage(request.resolution),color=MaterialTheme.colorScheme.error)
-                request.resolved_by?.let{Text(localized("처리자: ${snapshot.memberName(it)}", "Reviewed by ${snapshot.memberName(it)}"),style=MaterialTheme.typography.bodySmall)}
+                request.resolved_by?.let{Text(stringResource(R.string.dogs_reviewed_by, snapshot.memberName(it)),style=MaterialTheme.typography.bodySmall)}
                 if(request.status=="pending")Text(stringResource(R.string.dogs_the_schedule_stays_the_same_until_approval),style=MaterialTheme.typography.bodySmall)
                 ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                 if(ui.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -145,7 +147,7 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
         },confirmButton={if(leader && request.status=="pending")PrimaryButton(stringResource(R.string.dogs_approve),{decision=true},enabled=!ui.busy && canRespond)
             else TextButton(onClick=onDismiss,enabled=!ui.busy){Text(stringResource(R.string.dogs_close))}},
         dismissButton={Row{
-            if(leader && request.status=="pending")TextButton(onClick={decision=false},enabled=!ui.busy && canRespond){Text(stringResource(R.string.dogs_decline_282))}
+            if(leader && request.status=="pending")TextButton(onClick={decision=false},enabled=!ui.busy && canRespond){Text(stringResource(R.string.dogs_decline_suggestion))}
             if(leader && request.status=="pending")TextButton(onClick=onDismiss,enabled=!ui.busy){Text(stringResource(R.string.dogs_close))}
         }})
     decision?.takeIf{request.status=="pending"}?.let{approve->

@@ -157,7 +157,7 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
             ui.preview?.takeIf { code == ui.checkedCode }?.let { preview ->
                 FeatureCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(localized("‘${preview.groupName}’ 그룹에 참여하시겠어요?", "Join “${preview.groupName}”?"), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.dogs_join_named_group_confirmation, preview.groupName), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.dogs_you_ll_join_as_a_member_no), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         PrimaryButton(stringResource(R.string.dogs_join), { onJoin(name) }, Modifier.fillMaxWidth(), enabled = !ui.busy && name.isNotBlank())
@@ -187,18 +187,18 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
                         color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(4.dp))
                     val expires = Instant.ofEpochMilli(invite.expiresAt).atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern(localized("M월 d일 HH:mm", "MMM d, HH:mm"), AppLanguage.locale))
-                    Text(localized("${expires}까지 쓸 수 있어요", "Valid until $expires"),
+                        .format(DateTimeFormatter.ofPattern(stringResource(R.string.dogs_invite_expiry_date_pattern), AppLanguage.locale))
+                    Text(stringResource(R.string.dogs_valid_until, expires),
                         style = MaterialTheme.typography.bodySmall, color = DogsTheme.colors.textTertiary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(if (copied) localized("복사했어요", "Copied") else localized("코드 복사", "Copy code"), {
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(localized("DOGS 초대 코드", "DOGS invite code"), invite.code)); copied = true
+                    SecondaryButton(if (copied) stringResource(R.string.dogs_copied) else stringResource(R.string.dogs_copy_code), {
+                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(context.getString(R.string.dogs_invite_clipboard_label), invite.code)); copied = true
                     }, Modifier.weight(1f), enabled = !ui.busy)
                     PrimaryButton(stringResource(R.string.dogs_share), {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, localized("DOGS에서 함께 돌봐요! 초대 코드: ${invite.code}\n로그인 후 ‘초대 코드로 참여하기’에 입력해 주세요. 코드는 발급 후 24시간 동안 유효해요.", "Join me on DOGS! Invite code: ${invite.code}\nSign in and choose “Join with a code”. The code expires 24 hours after issue."))
-                        }, localized("초대 코드 공유", "Share invite code")))
+                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, context.getString(R.string.dogs_invite_share_message, invite.code))
+                        }, context.getString(R.string.dogs_share_invite_code)))
                     }, Modifier.weight(1f), enabled = !ui.busy)
                 }
                 Column(Modifier.offset(x = (-8).dp)) { // lines the link text up with the card above

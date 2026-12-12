@@ -2,7 +2,6 @@ package com.teamdogs.dogs.photos
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import com.teamdogs.dogs.AppLanguage
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -87,7 +86,7 @@ import java.io.File
                     if(ui.busy) {
                         LinearProgressIndicator(progress={ui.progress},modifier=Modifier.fillMaxWidth(),
                             color=MaterialTheme.colorScheme.primary,trackColor=DogsTheme.colors.divider,drawStopIndicator={})
-                        Text(if(ui.progress>=.9f) stringResource(R.string.dogs_finishing_up) else localized("올리는 중 ${(ui.progress*100).toInt()}%", "Uploading ${(ui.progress*100).toInt()}%"),
+                        Text(if(ui.progress>=.9f) stringResource(R.string.dogs_finishing_up) else stringResource(R.string.dogs_photo_upload_progress, (ui.progress*100).toInt()),
                             style=MaterialTheme.typography.labelMedium,color=DogsTheme.colors.textTertiary)
                     } else Text(stringResource(R.string.dogs_upload_failed_try_again_or_cancel),style=MaterialTheme.typography.labelMedium,color=DogsTheme.colors.attention)
                 }
@@ -135,7 +134,7 @@ import java.io.File
         val canDelete=photo.uploader_id==group.user.id || group.group.leader_id==group.user.id
         PhotoViewer(group.dogs.find { it.id==photo.dog_id }?.name ?: stringResource(R.string.dogs_shared_photo),onClose={detail=null},
             subtitle=photo.created_at?.toDate()?.toInstant()?.atZone(java.time.ZoneId.of(group.group.timezone))
-                ?.format(java.time.format.DateTimeFormatter.ofPattern(localized("M월 d일 a h:mm", "MMM d, h:mm a"),AppLanguage.locale)),
+                ?.format(java.time.format.DateTimeFormatter.ofPattern(stringResource(R.string.dogs_photo_timestamp_pattern),AppLanguage.locale)),
             actions={ if(canDelete) TextButton(onClick={deleting=photo;detail=null},enabled=!ui.busy,
                 colors=ButtonDefaults.textButtonColors(contentColor=DogsTheme.colors.onViewer)) {
                 Icon(DogsIcons.Trash,null,Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.dogs_delete)) } }) {

@@ -2,7 +2,6 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -46,14 +45,14 @@ private fun CareRequest.dayAndTodo(today:String)=listOf(friendlyDay(occurrence_d
     if(requests.isNotEmpty()){
         SectionHeader(stringResource(R.string.dogs_received),count=requests.size,action=stringResource(R.string.dogs_see_all),onAction=onAll)
         requests.take(2).forEach{request->Banner(icon=DogsIcons.Hand){
-            Text(localized("${snapshot.memberName(request.from_user_id)}님의 부탁", "From ${snapshot.memberName(request.from_user_id)}"),style=MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.dogs_from, snapshot.memberName(request.from_user_id)),style=MaterialTheme.typography.labelLarge)
             Text(request.content,style=MaterialTheme.typography.bodyMedium)
             Text(request.dayAndTodo(snapshot.day),style=MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(6.dp)){
                 PrimaryButton(stringResource(R.string.dogs_accept),{onRespond(request,true)},enabled=!ui.busy&&!ui.syncing)
                 SecondaryButton(stringResource(R.string.dogs_decline),{onRespond(request,false)},enabled=!ui.busy&&!ui.syncing)
             }
-            TextLink(stringResource(R.string.dogs_details_86),{onSelect(request.id)})
+            TextLink(stringResource(R.string.dogs_care_request_details),{onSelect(request.id)})
         }}
     }
     if(ui.error!=null||ui.message!=null)CareFeedback(ui)
@@ -69,7 +68,7 @@ private fun CareRequest.dayAndTodo(today:String)=listOf(friendlyDay(occurrence_d
         CareFeedback(ui)
         val rows=ui.data.requests.filter{if(received)it.to_user_id==snapshot.user.id else it.from_user_id==snapshot.user.id}
             .sortedWith(compareBy<CareRequest>{it.status!="pending"}.thenByDescending{it.created_at})
-        if(rows.isEmpty())Text(if (received) localized("아직 받은 요청이 없어요.", "No requests received yet.") else localized("아직 보낸 요청이 없어요.", "No requests sent yet."))
+        if(rows.isEmpty())Text(if (received) stringResource(R.string.dogs_no_requests_received_yet) else stringResource(R.string.dogs_no_requests_sent_yet))
         rows.forEach{request->FeatureCard{
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(snapshot.memberName(if(received)request.from_user_id else request.to_user_id),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
@@ -118,7 +117,7 @@ private fun CareRequest.dayAndTodo(today:String)=listOf(friendlyDay(occurrence_d
         Text(listOf(friendlyDay(request.occurrence_day,snapshot.day),request.todo_title.ifBlank{stringResource(R.string.dogs_general_request)}).filter{it.isNotBlank()}.joinToString(", "))
         Text(if(reason!=null)stringResource(R.string.dogs_unavailable) else request.statusLabel(),color=MaterialTheme.colorScheme.primary)
         reason?.let{Text(it)}
-        request.responded_at?.let{Text(localized("${friendlyDayTime(it,snapshot.group.timezone)}에 응답했어요", "Replied on ${friendlyDayTime(it,snapshot.group.timezone)}"),style=MaterialTheme.typography.bodySmall)}
+        request.responded_at?.let{Text(stringResource(R.string.dogs_replied_on, friendlyDayTime(it,snapshot.group.timezone)),style=MaterialTheme.typography.bodySmall)}
         Text(stringResource(R.string.dogs_accepting_means_you_ll_take_care_of),style=MaterialTheme.typography.bodySmall)
         CareFeedback(ui)
         if(request.to_user_id==snapshot.user.id&&request.status=="pending"&&reason==null){
@@ -129,15 +128,16 @@ private fun CareRequest.dayAndTodo(today:String)=listOf(friendlyDay(occurrence_d
 }
 /** [timezone]: the group's timezone, so every member reads the same time on a notice. */
 @Composable internal fun NotificationInbox(ui:CareInboxState,currentGroup:String,onOpen:(Notification)->Unit,onMore:()->Unit,onClose:()->Unit,timezone:String="Asia/Seoul"){
+    val unreadDescription = stringResource(R.string.dogs_notification_inbox_unread)
     InboxPage(stringResource(R.string.dogs_inbox),onClose){
-        Text(localized("읽지 않은 알림 ${ui.data.unread}개", "Unread: ${ui.data.unread}"),style=MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.dogs_unread, ui.data.unread),style=MaterialTheme.typography.labelLarge)
         CareFeedback(ui)
         if(ui.data.notifications.isEmpty())Text(stringResource(R.string.dogs_no_notifications_yet),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
         ui.data.notifications.forEach{notice->
             // The whole card opens the notice. Unread is a dot for the eye and a state description for TalkBack.
             FeatureCard(Modifier.testTag("notice-${notice.id}").clip(MaterialTheme.shapes.large)
                 .clickable(onClickLabel=stringResource(R.string.dogs_open_notification)){onOpen(notice)}
-                .semantics{if(!notice.is_read)stateDescription=localized("읽지 않음", "Unread")}){
+                .semantics{if(!notice.is_read)stateDescription=unreadDescription}){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     if(!notice.is_read)Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error,CircleShape))
                     Text(systemMessage(notice.title).ifBlank{stringResource(R.string.dogs_care_updates)},style=MaterialTheme.typography.titleSmall)
