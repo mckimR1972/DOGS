@@ -62,7 +62,7 @@ fun PrototypeApp(
     memberPhoto: (String) -> String? = { null },
     onInvite: (() -> Unit)? = null,
     onManageGroup: (() -> Unit)? = null,
-    onAddTodo: (() -> Unit)? = null,
+    onAddTodo: ((String) -> Unit)? = null,
     onEditTodo: ((String) -> Unit)? = null,
     onManageTodos: (() -> Unit)? = null,
     onProposeTodo: (() -> Unit)? = null,
@@ -169,7 +169,7 @@ fun PrototypeApp(
         },
         floatingActionButton = {
             when {
-                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo() else addTask = true } },
+                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo(activePet) else addTask = true } },
                     icon = { Icon(DogsIcons.Plus, null) }, text = { Text("할 일 추가", style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                 tab == 2 && albumContent == null -> ExtendedFloatingActionButton(onClick = {
@@ -220,7 +220,7 @@ fun PrototypeApp(
             }
         }
     }
-    if (addTask) AddTaskDialog(state.pets, onDismiss = { addTask = false }, onAdd = onCreateTask ?: controller::addTask)
+    if (addTask) AddTaskDialog(state.pets, activePet, onDismiss = { addTask = false }, onAdd = onCreateTask ?: controller::addTask)
     info?.let { message -> AlertDialog(onDismissRequest = { info = null }, title = { Text("안내") },
         text = { Text(message) }, confirmButton = { TextButton(onClick = { info = null }) { Text("확인") } }) }
     detailPhoto?.let { photo -> PhotoViewer(petName(photo.petId) ?: "사진", onClose = { detailPhoto = null }) {
@@ -574,10 +574,12 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
     }
 }
 
-@Composable private fun AddTaskDialog(pets: List<Pet>, onDismiss: () -> Unit, onAdd: (String, String, String) -> Boolean) {
+@Composable private fun AddTaskDialog(pets: List<Pet>, selectedId: String, onDismiss: () -> Unit, onAdd: (String, String, String) -> Boolean) {
     var title by rememberSaveable { mutableStateOf("") }
     var time by rememberSaveable { mutableStateOf("19:00") }
-    var petId by rememberSaveable { mutableStateOf(pets.firstOrNull()?.id.orEmpty()) }
+    var petId by rememberSaveable {
+        mutableStateOf(selectedId.ifBlank { pets.firstOrNull()?.id.orEmpty() })
+    }
     var error by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
         title = { Text("할 일 만들기", style = MaterialTheme.typography.titleLarge) }, text = {
