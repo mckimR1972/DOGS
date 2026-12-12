@@ -65,7 +65,7 @@ fun PrototypeApp(
     memberPhoto: (String) -> String? = { null },
     onInvite: (() -> Unit)? = null,
     onManageGroup: (() -> Unit)? = null,
-    onAddTodo: (() -> Unit)? = null,
+    onAddTodo: ((String) -> Unit)? = null,
     onEditTodo: ((String) -> Unit)? = null,
     onManageTodos: (() -> Unit)? = null,
     onProposeTodo: (() -> Unit)? = null,
@@ -174,7 +174,7 @@ fun PrototypeApp(
         },
         floatingActionButton = {
             when {
-                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo() else addTask = true } },
+                tab == 1 && isLeader -> ExtendedFloatingActionButton(modifier = Modifier.testTag("add-todo"), onClick = { if (!cloudBusy) { if (onAddTodo != null) onAddTodo(activePet) else addTask = true } },
                     icon = { Icon(DogsIcons.Plus, stringResource(R.string.dogs_add_task)) }, text = { Text(stringResource(R.string.dogs_add_task), style = MaterialTheme.typography.labelLarge) },
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                 tab == 2 && albumContent == null -> ExtendedFloatingActionButton(onClick = {
@@ -225,7 +225,7 @@ fun PrototypeApp(
             }
         }
     }
-    if (addTask) AddTaskDialog(state.pets, onDismiss = { addTask = false }, onAdd = onCreateTask ?: controller::addTask)
+    if (addTask) AddTaskDialog(state.pets, activePet, onDismiss = { addTask = false }, onAdd = onCreateTask ?: controller::addTask)
     info?.let { message -> AlertDialog(onDismissRequest = { info = null }, title = { Text(stringResource(R.string.dogs_note)) },
         text = { Text(message) }, confirmButton = { TextButton(onClick = { info = null }) { Text(stringResource(R.string.dogs_confirm)) } }) }
     detailPhoto?.let { photo -> PhotoViewer(petName(photo.petId) ?: stringResource(R.string.dogs_photo), onClose = { detailPhoto = null }) {
@@ -579,10 +579,12 @@ fun PhotoViewer(title: String, onClose: () -> Unit, subtitle: String? = null, ac
     }
 }
 
-@Composable private fun AddTaskDialog(pets: List<Pet>, onDismiss: () -> Unit, onAdd: (String, String, String) -> Boolean) {
+@Composable private fun AddTaskDialog(pets: List<Pet>, selectedId: String, onDismiss: () -> Unit, onAdd: (String, String, String) -> Boolean) {
     var title by rememberSaveable { mutableStateOf("") }
     var time by rememberSaveable { mutableStateOf("19:00") }
-    var petId by rememberSaveable { mutableStateOf(pets.firstOrNull()?.id.orEmpty()) }
+    var petId by rememberSaveable {
+        mutableStateOf(selectedId.ifBlank { pets.firstOrNull()?.id.orEmpty() })
+    }
     var error by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background,
         title = { Text(stringResource(R.string.dogs_new_task), style = MaterialTheme.typography.titleLarge) }, text = {

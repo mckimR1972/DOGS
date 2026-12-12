@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -212,20 +211,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         showManagement = false
     }
     if (!ui.initialized) {
-        Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets -> Column(Modifier.fillMaxSize().padding(insets).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-            Text("dogs", style = MaterialTheme.typography.displaySmall)
-            RailMotif(Modifier.width(220.dp), filled = if (ui.busy) 2 else 0)
-            if (ui.busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text(stringResource(R.string.dogs_loading_your_group), style = MaterialTheme.typography.bodyMedium)
-            }
-            ui.error?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                PrimaryButton(stringResource(R.string.dogs_retry), model::refresh, Modifier.fillMaxWidth())
-            }
-            TextLink(stringResource(R.string.dogs_sign_out), onExit)
-        } }
+        GroupLoadingScreen(ui.error, model::refresh, onExit)
         return
     }
     if (snapshot == null) {
@@ -374,8 +360,11 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             Text(it, style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
             onExit, controller, cloudGroup = snapshot, onSetTaskCompleted = { id, completed -> model.complete(snapshot.group.id, snapshot.day, id, completed) },
-            onAddTodo = { openTodo(Todo(id = UUID.randomUUID().toString(), group_id = snapshot.group.id,
-                dog_id = snapshot.dogs.firstOrNull()?.id, created_by = account.uid), true) },
+            onAddTodo = { selectedId ->
+                val dog = snapshot.dogs.find { it.id == selectedId } ?: snapshot.dogs.firstOrNull()
+                openTodo(Todo(id = UUID.randomUUID().toString(), group_id = snapshot.group.id,
+                    dog_id = dog?.id, created_by = account.uid), true)
+            },
             onEditTodo = { id -> snapshot.todos.find { it.id == id }?.let { openTodo(it, false) } },
             onManageTodos = { showTodos = true },
             onProposeTodo = { if(!canManageTodos && !ui.syncing) { changeModel.clearMessage();showProposalPicker=true } },
