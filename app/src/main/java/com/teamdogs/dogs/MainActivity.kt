@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_DOGS)
         super.onCreate(savedInstanceState)
         pushTarget = if(savedInstanceState!=null)pushTarget(savedInstanceState.getString("push_uid"),savedInstanceState.getString("push_notification"))
             else pushTarget(intent.getStringExtra("push_uid"),intent.getStringExtra("push_notification"))

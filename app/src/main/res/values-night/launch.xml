@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launch_paper">#121614</color>
+    <color name="launch_ink">#E7ECE9</color>
+    <color name="launch_done">#7CC3A4</color>
+    <color name="launch_outline">#7D8781</color>
+    <color name="launch_next">#E3A060</color>
+    <color name="launch_next_fill">#3A2C1D</color>
+</resources>

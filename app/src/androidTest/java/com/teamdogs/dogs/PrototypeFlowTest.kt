@@ -27,6 +27,32 @@ class PrototypeFlowTest {
     private val twoDogs = CareState(ready = true, nickname = "민지", pets = listOf(Pet("a", "콩이"), Pet("b", "보리")),
         tasks = listOf(CareTask("t1", "아침 급여", "07:30", "a", done = true), CareTask("t2", "저녁 산책", "19:00", "b")))
 
+    @Test fun addingFromBoriFilterPassesBoriToTheGroupEditor() {
+        val controller = CareController(TestCareStore(twoDogs), false)
+        var target: String? = null
+        compose.setContent { DOGSTheme {
+            PrototypeApp("add-filter", false, "", false, {}, {}, {}, controller,
+                onAddTodo = { target = it })
+        } }
+        compose.onNodeWithTag("tab-1").performClick()
+        compose.onAllNodesWithText("보리").onFirst().performClick()
+        compose.onNodeWithTag("add-todo").performClick()
+        compose.runOnIdle { assertEquals("b", target) }
+    }
+
+    @Test fun sampleTaskDefaultsToTheFilteredDog() {
+        val controller = CareController(TestCareStore(twoDogs), true)
+        compose.setContent { DOGSTheme {
+            PrototypeApp("sample-add", true, "", false, {}, {}, {}, controller)
+        } }
+        compose.onNodeWithTag("tab-1").performClick()
+        compose.onAllNodesWithText("보리").onFirst().performClick()
+        compose.onNodeWithTag("add-todo").performClick()
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("물 보충")
+        compose.onNodeWithText("할 일 저장").performClick()
+        compose.runOnIdle { assertEquals("b", controller.state.tasks.single { it.title == "물 보충" }.petId) }
+    }
+
     // With one dog selected the home tab must not sound as if the whole day were finished.
     @Test fun homeNamesTheSelectedDogWhenItsOwnTasksAreDone() {
         val controller = CareController(TestCareStore(twoDogs), false)

@@ -66,7 +66,7 @@ class TodoEditorScreenTest {
         compose.onNodeWithText("월·수 반복 19:00").assertExists()
         compose.onNodeWithTag("manage-todo-t").performClick();assertEquals(todo,selected)
     }
-    private fun showTodoTab(leader:Boolean,onAdd:()->Unit,onEdit:(String)->Unit,onManage:()->Unit,onToggle:(String)->Unit) {
+    private fun showTodoTab(leader:Boolean,onAdd:(String)->Unit,onEdit:(String)->Unit,onManage:()->Unit,onToggle:(String)->Unit) {
         val group=GroupSnapshot(User(id="me"),Group(id="g",leader_id=if(leader) "me" else "other"),emptyList(),emptyList(),listOf(todo),emptyList(),"2026-11-29")
         val store=object:CareStore {
             override fun load()=CareState(ready=true,tasks=listOf(CareTask("t","산책","","")))

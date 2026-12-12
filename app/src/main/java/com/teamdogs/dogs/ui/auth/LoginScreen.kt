@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -35,13 +36,14 @@ fun LoginScreen(
     onContinueAfterSignup: () -> Unit = {},
 ) {
     val verify = state.pendingEmail != null
+    val login = !verify && state.user == null && state.page == AuthPage.LOGIN
     val subPage = !verify && !state.signupComplete && state.user == null && state.page != AuthPage.LOGIN
     BackHandler(enabled = state.isLoading || subPage) {
         if (!state.isLoading) onNavigate(AuthPage.LOGIN)
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
+            Column(Modifier.widthIn(max = if (login) 1000.dp else 480.dp).fillMaxSize()) {
                 if (subPage) BackTopBar(if (state.page == AuthPage.SIGN_UP) "회원가입" else "비밀번호 찾기",
                     onBack = { onNavigate(AuthPage.LOGIN) }, enabled = !state.isLoading)
                 Column(
@@ -65,27 +67,32 @@ fun LoginScreen(
                             }
                         }
                     }
-                    if (state.isLoading) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("처리 중이에요…", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    state.message?.let {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(DogsIcons.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag("authError"))
-                        }
-                    }
-                    state.notice?.let {
-                        Banner(attention = false, icon = DogsIcons.Check) {
-                            Text(it, Modifier.testTag("authNotice"), style = MaterialTheme.typography.bodyMedium,
-                                color = DogsTheme.colors.onDoneContainer)
-                        }
-                    }
+                    if (!login) AuthFeedback(state)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AuthFeedback(state: AuthUiState) {
+    if (state.isLoading) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("처리 중이에요…", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    state.message?.let {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(DogsIcons.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("authError"))
+        }
+    }
+    state.notice?.let {
+        Banner(attention = false, icon = DogsIcons.Check) {
+            Text(it, Modifier.testTag("authNotice"), style = MaterialTheme.typography.bodyMedium,
+                color = DogsTheme.colors.onDoneContainer)
         }
     }
 }
@@ -99,18 +106,44 @@ private fun Headline(title: String, body: String? = null) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoginContent(state: AuthUiState, google: () -> Unit, emailLogin: (String, String) -> Unit,
                          navigate: (AuthPage) -> Unit, preview: (() -> Unit)?) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        val gap = 32.dp
+        val wide = maxWidth >= 610.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val contentWidth = if (wide) maxWidth else maxWidth.coerceAtMost(432.dp)
+        val coverWidth = if (wide) (contentWidth - gap) * .45f else contentWidth
+        // Round down slightly so the columns still fit after independent pixel rounding.
+        val formWidth = if (wide) contentWidth - coverWidth - gap - 1.dp else contentWidth
+        FlowRow(
+            modifier = Modifier.width(contentWidth),
+            maxItemsInEachRow = if (wide) 2 else 1,
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Column(Modifier.width(coverWidth).testTag("loginCover")) {
+                Text("dogs", style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(if (wide) 32.dp else 8.dp))
+                RailMotif(Modifier.widthIn(max = 320.dp).fillMaxWidth(), filled = 3)
+                Spacer(Modifier.height(if (wide) 24.dp else 8.dp))
+                Headline("밥 줬는지, 산책 갔는지\n이제 묻지 않아도 돼요", "가족이 함께 돌본 기록이 한곳에 남아요.")
+            }
+            Column(Modifier.width(formWidth).testTag("loginForm"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LoginForm(state, google, emailLogin, navigate, preview)
+                AuthFeedback(state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginForm(state: AuthUiState, google: () -> Unit, emailLogin: (String, String) -> Unit,
+                      navigate: (AuthPage) -> Unit, preview: (() -> Unit)?) {
     var email by rememberSaveable { mutableStateOf("") }
     // Passwords are deliberately not saved into instance state, preferences, or Firestore.
     var password by remember { mutableStateOf("") }
-    Spacer(Modifier.height(32.dp))
-    Text("dogs", style = MaterialTheme.typography.displaySmall)
-    RailMotif(Modifier.width(240.dp), filled = 3)
-    Spacer(Modifier.height(4.dp))
-    Headline("밥 줬는지, 산책 갔는지\n이제 묻지 않아도 돼요", "가족이 함께 돌본 기록이 한곳에 남아요.")
-    Spacer(Modifier.height(4.dp))
     DogsTextField("이메일", email, { email = it }, fieldModifier = Modifier.testTag("loginEmail"),
         enabled = !state.isLoading, email = true)
     DogsTextField("비밀번호", password, { password = it }, fieldModifier = Modifier.testTag("loginPassword"),
