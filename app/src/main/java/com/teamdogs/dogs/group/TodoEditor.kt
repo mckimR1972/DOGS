@@ -27,7 +27,7 @@ private val weekdayNames get() = if (com.teamdogs.dogs.AppLanguage.english)
     listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 else listOf("월", "화", "수", "목", "금", "토", "일")
 fun RepeatRule.label(): String = if (frequency == "daily") localized("매일", "Daily") else
-    weekdays.sorted().mapNotNull { weekdayNames.getOrNull(it - 1) }.joinToString("·") + localized(" 반복", " weekly")
+    weekdays.sorted().mapNotNull { weekdayNames.getOrNull(it - 1) }.joinToString(localized("·", ", ")) + localized(" 반복", " weekly")
 fun validTodoInput(todo: Todo): Boolean {
     val r = todo.repeat_rule
     return todo.title.isNotBlank() && todo.title.length <= 100 && todo.note.length <= 1000 && validOptionalTime(todo.due_at) &&

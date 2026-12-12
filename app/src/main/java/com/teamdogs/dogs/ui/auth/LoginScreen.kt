@@ -261,7 +261,7 @@ private fun SignupCompleteContent(state: AuthUiState, continueToApp: () -> Unit)
 
 @Composable
 private fun StepLabel(number: Int, title: String) {
-    Text("$number / 3 · $title", style = MaterialTheme.typography.labelLarge, color = DogsTheme.colors.textTertiary)
+    Text(localized("$number / 3 · $title", "Step $number of 3: $title"), style = MaterialTheme.typography.labelLarge, color = DogsTheme.colors.textTertiary)
 }
 
 @Preview(showBackground = true)

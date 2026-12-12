@@ -45,6 +45,22 @@ fun friendlyDayTime(at: Timestamp, timezone: String): String {
     return at.toDate().toInstant().atZone(zone).format(dayTimeFormat)
 }
 
+/**
+ * A length of time as people say it: "45분", "1시간", "2시간 5분", or in English the short form that fits
+ * narrow cards: "45 min", "1 hr", "2 hr 5 min". A negative value reads as 0.
+ */
+internal fun durationText(totalMinutes: Int, english: Boolean = AppLanguage.english): String {
+    val total = totalMinutes.coerceAtLeast(0)
+    val hours = total / 60
+    val minutes = total % 60
+    val (hourUnit, minuteUnit) = if (english) " hr" to " min" else "시간" to "분"
+    return when {
+        hours == 0 -> "$minutes$minuteUnit"
+        minutes == 0 -> "$hours$hourUnit"
+        else -> "$hours$hourUnit $minutes$minuteUnit"
+    }
+}
+
 /** "매일 07:30", "월·수 반복 19:00". Without a time: "매일, 시간 미정". */
 fun Todo.scheduleText(): String =
     if (due_at.isBlank()) localized("${repeat_rule.label()}, 시간 미정", "${repeat_rule.label()}, no set time") else "${repeat_rule.label()} $due_at"

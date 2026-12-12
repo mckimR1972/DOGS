@@ -5,6 +5,7 @@ import com.teamdogs.dogs.R
 import com.teamdogs.dogs.localized
 import com.teamdogs.dogs.AppLanguage
 import com.teamdogs.dogs.group.GroupSnapshot
+import com.teamdogs.dogs.group.durationText
 import com.teamdogs.dogs.group.memberName
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
@@ -326,7 +327,7 @@ private fun HomeTab(
                 Text(tip.text, Modifier.testTag("health-tip"), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // The "consult a vet" notice lives in Settings → 앱 정보 to keep this card short.
-                Text(localized("출처 · ${tip.source}", "Source · ${tip.source}"), style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
+                Text(localized("출처 · ${tip.source}", "Source: ${tip.source}"), style = MaterialTheme.typography.labelSmall, color = DogsTheme.colors.textTertiary)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -346,7 +347,11 @@ private fun NextTaskCard(task: CareTask, pet: String?, late: Boolean, nowMinutes
                 val minutes = parseMinutes(task.time)
                 val label = when {
                     minutes == null -> stringResource(R.string.dogs_anytime)
-                    late -> localized("${task.time} 예정, ${nowMinutes - minutes}분 지났어요", "Due ${task.time} · ${nowMinutes - minutes} min late")
+                    late -> {
+                        // Non-breaking spaces keep "2 hr 43 min late" together, so a large font wraps after the separator.
+                        val elapsed = durationText(nowMinutes - minutes).replace(' ', ' ')
+                        localized("${task.time} 예정, $elapsed 지났어요", "Due ${task.time}, $elapsed late")
+                    }
                     else -> localized("${task.time} 예정", "Due ${task.time}")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -455,7 +460,7 @@ private fun ColumnScope.GroupTab(
         } }
         Column {
             Text(state.groupName, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp))
-            Text(localized("멤버 ${members.size}명과 반려견 ${state.pets.size}마리", "Members: ${members.size} · Dogs: ${state.pets.size}"), style = MaterialTheme.typography.labelMedium,
+            Text(localized("멤버 ${members.size}명과 반려견 ${state.pets.size}마리", "${members.size} ${if (members.size == 1) "member" else "members"}, ${state.pets.size} ${if (state.pets.size == 1) "dog" else "dogs"}"), style = MaterialTheme.typography.labelMedium,
                 color = DogsTheme.colors.textTertiary)
         }
     }

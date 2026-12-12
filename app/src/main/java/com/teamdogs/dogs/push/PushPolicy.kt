@@ -26,6 +26,6 @@ data class PushEnvelope(val uid: String, val notificationId: String, val groupId
 }
 fun PushEnvelope.display(): PushDisplay =
     if(kind=="todo_due" && text!=null) PushDisplay(localized("돌봄 할 시간이에요", "Time for care"),text,localized("돌봄 할 시간이에요", "Time for care"))
-    else PushDisplay(localized("DOGS · 가족 소식", "DOGS · Family updates"),localized("새 돌봄 소식이 있어요. 앱에서 확인해 주세요.", "Open DOGS to see a new care update."),null)
+    else PushDisplay(localized("DOGS · 가족 소식", "DOGS: Family updates"),localized("새 돌봄 소식이 있어요. 앱에서 확인해 주세요.", "Open DOGS to see a new care update."),null)
 fun pushTarget(uid: String?, nid: String?): PushTarget? =
     if(uid!=null && nid!=null && pushId.matches(uid) && pushId.matches(nid))PushTarget(uid,nid)else null

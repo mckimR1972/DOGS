@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
         manager.createNotificationChannel(NotificationChannel("dogs_care_test", localized("돌봄 테스트", "Test alert"), NotificationManager.IMPORTANCE_DEFAULT))
         val notification = NotificationCompat.Builder(this, "dogs_care_test")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(localized("DOGS · 돌봄 알림", "DOGS · Care reminder"))
+            .setContentTitle(localized("DOGS · 돌봄 알림", "DOGS: Care reminder"))
             .setContentText(localized("알림이 잘 도착했어요. 함께 돌보는 하루를 시작해 보세요.", "Notifications are working. You’re ready to share care."))
             .setAutoCancel(true).build()
         try { manager.notify(1001, notification) }

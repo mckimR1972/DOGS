@@ -35,7 +35,7 @@ class LanguageTest {
                 await(hasText("Language"))
                 compose.onNodeWithTag("language-en").assertIsSelected()
                 assertEquals("Tomorrow", friendlyDay("2026-12-13", "2026-12-12"))
-                assertEquals("Mon·Fri weekly", RepeatRule("weekly", listOf(1, 5)).label())
+                assertEquals("Mon, Fri weekly", RepeatRule("weekly", listOf(1, 5)).label())
                 assertTrue(HealthTips.all { !it.text.contains(Regex("[가-힣]")) })
                 assertEquals("New care request", systemMessage("돌봄 요청이 도착했어요"))
                 assertEquals("보리 산책", Notification(type = "care_request", body = "보리 산책").displayBody())
