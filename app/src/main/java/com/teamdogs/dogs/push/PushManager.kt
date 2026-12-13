@@ -1,5 +1,7 @@
 package com.teamdogs.dogs.push
 
+import com.teamdogs.dogs.LocalizedMessage
+import com.teamdogs.dogs.localized
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -15,7 +17,7 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /** [retry]: registration is stuck, so the settings screen offers a manual retry next to the automatic one. */
-data class PushSettingsState(val enabled: Boolean = true, val message: String = "푸시 연결을 확인하고 있어요.", val retry: Boolean = false)
+data class PushSettingsState(val enabled: Boolean = true, val message: LocalizedMessage = LocalizedMessage("푸시 연결을 확인하고 있어요.", "Checking push connection…"), val retry: Boolean = false)
 class PushManager private constructor(private val context: Context) {
     companion object {
         const val CHANNEL = "dogs_family"
@@ -34,7 +36,7 @@ class PushManager private constructor(private val context: Context) {
         if(!prefs.contains("installation"))prefs.edit().putString("installation",UUID.randomUUID().toString())
             .putString("secret",ByteArray(32).also{SecureRandom().nextBytes(it)}.joinToString(""){"%02x".format(it)}).commit()
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL,"가족 소식",NotificationManager.IMPORTANCE_DEFAULT))
+            NotificationChannel(CHANNEL,localized("가족 소식", "Family updates"),NotificationManager.IMPORTANCE_DEFAULT))
     }
     private fun enabled(uid:String)=prefs.getBoolean("enabled_$uid",true)
     /** This device only: whether ToDo time alerts ("돌봄 할 시간이에요") pop up. The inbox keeps them either way. */
@@ -80,7 +82,7 @@ class PushManager private constructor(private val context: Context) {
         }
         val binding=prefs.getString("binding",null) ?: return
         val wanted=enabled(uid)
-        mutable.value=PushSettingsState(wanted,"푸시 설정을 연결하고 있어요.")
+        mutable.value=PushSettingsState(wanted,LocalizedMessage("푸시 설정을 연결하고 있어요.", "Connecting notifications…"))
         val revision=nextRevision()
         job=scope.launch {
             var attempt=0
@@ -93,15 +95,15 @@ class PushManager private constructor(private val context: Context) {
                         FirebaseFunctions.getInstance("asia-northeast3").getHttpsCallable("registerPushDevice").call(mapOf(
                             "installationId" to prefs.getString("installation",null),"secret" to prefs.getString("secret",null),
                             "bindingId" to binding,"revision" to revision,"token" to token,"enabled" to (wanted&&allowed))).awaitGroup()
-                        mutable.value=PushSettingsState(wanted,when{!wanted->"이 기기의 가족 소식 푸시를 껐어요. 알림함은 계속 사용할 수 있어요."
-                            !allowed->"휴대폰 설정에서 알림을 허용해 주세요."
-                            else->"가족 소식을 휴대폰 알림으로 받을 수 있어요."})
+                        mutable.value=PushSettingsState(wanted,when{!wanted->LocalizedMessage("이 기기의 가족 소식 푸시를 껐어요. 알림함은 계속 사용할 수 있어요.", "Family alerts are off on this device. Your inbox is still available.")
+                            !allowed->LocalizedMessage("휴대폰 설정에서 알림을 허용해 주세요.", "Allow notifications in device settings.")
+                            else->LocalizedMessage("가족 소식을 휴대폰 알림으로 받을 수 있어요.", "Family alerts are on.")})
                     }
                     break
                 } catch(e:TimeoutCancellationException) {
-                    mutable.value=PushSettingsState(wanted,"푸시 연결이 지연되고 있어요. 연결되면 다시 등록해요.",retry=true)
+                    mutable.value=PushSettingsState(wanted,LocalizedMessage("푸시 연결이 지연되고 있어요. 연결되면 다시 등록해요.", "Connection delayed. We’ll register again when connected."),retry=true)
                 } catch(e:CancellationException) {throw e}
-                catch(_:Exception) {mutable.value=PushSettingsState(wanted,"푸시 등록을 다시 시도하고 있어요. 인터넷 연결을 확인해 주세요.",retry=true)}
+                catch(_:Exception) {mutable.value=PushSettingsState(wanted,LocalizedMessage("푸시 등록을 다시 시도하고 있어요. 인터넷 연결을 확인해 주세요.", "Retrying registration. Check your connection."),retry=true)}
                 delay(minOf(5_000L * (1L shl minOf(attempt++,4)),60_000L))
             }
         }

@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.push
 
+import com.teamdogs.dogs.localized
 private val pushId = Regex("[A-Za-z0-9_-]{1,128}")
 data class PushTarget(val uid: String, val notificationId: String)
 data class PushDisplay(val title: String, val text: String, val publicTitle: String?)
@@ -24,7 +25,7 @@ data class PushEnvelope(val uid: String, val notificationId: String, val groupId
             expiresAt>now && expiresAt<=now+720_000 // Allow up to two minutes of device clock skew.
 }
 fun PushEnvelope.display(): PushDisplay =
-    if(kind=="todo_due" && text!=null) PushDisplay("돌봄 할 시간이에요",text,"돌봄 할 시간이에요")
-    else PushDisplay("DOGS · 가족 소식","새 돌봄 소식이 있어요. 앱에서 확인해 주세요.",null)
+    if(kind=="todo_due" && text!=null) PushDisplay(localized("돌봄 할 시간이에요", "Time for care"),text,localized("돌봄 할 시간이에요", "Time for care"))
+    else PushDisplay(localized("DOGS · 가족 소식", "DOGS: Family updates"),localized("새 돌봄 소식이 있어요. 앱에서 확인해 주세요.", "Open DOGS to see a new care update."),null)
 fun pushTarget(uid: String?, nid: String?): PushTarget? =
     if(uid!=null && nid!=null && pushId.matches(uid) && pushId.matches(nid))PushTarget(uid,nid)else null

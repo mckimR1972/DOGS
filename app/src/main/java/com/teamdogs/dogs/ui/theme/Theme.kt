@@ -9,7 +9,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
+import com.teamdogs.dogs.AppLanguage
 
 // Semantic layer from design/tokens.json → semantic.light / semantic.dark.
 private val LightColorScheme = lightColorScheme(
@@ -93,7 +98,17 @@ private val DogsShapes = Shapes(
 
 @Composable
 fun DOGSTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalDogsColors provides if (darkTheme) DarkDogsColors else LightDogsColors) {
+    // A preview or a secondary Compose host may have a different locale from MainActivity.
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val resources = remember(context, configuration, AppLanguage.locale) {
+        if (configuration.locales[0].language == AppLanguage.locale.language) context.resources
+        else AppLanguage.wrap(context).resources
+    }
+    CompositionLocalProvider(
+        LocalResources provides resources,
+        LocalDogsColors provides if (darkTheme) DarkDogsColors else LightDogsColors,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
             typography = Typography,

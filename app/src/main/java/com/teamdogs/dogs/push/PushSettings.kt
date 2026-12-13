@@ -1,5 +1,7 @@
 package com.teamdogs.dogs.push
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,20 +23,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     timeAlerts:Boolean?=null,onTimeAlerts:(Boolean)->Unit={}) {
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-            Text("가족 소식 푸시",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.dogs_family_alerts),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
             Switch(state.enabled,onEnabled,Modifier.testTag("family-push-toggle"))
         }
-        Text("이 기기의 요청·제안·일정 변경 알림",style=MaterialTheme.typography.bodySmall)
-        Text(state.message,style=MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.dogs_requests_suggestions_and_schedule_changes),style=MaterialTheme.typography.bodySmall)
+        Text(state.message.text(),style=MaterialTheme.typography.bodySmall)
         // Registration retries by itself; the manual retry only shows while it is failing.
-        if(state.retry)TextButton(onClick=onRetry) {Text("푸시 연결 다시 확인")}
+        if(state.retry)TextButton(onClick=onRetry) {Text(stringResource(R.string.dogs_check_connection))}
         if(timeAlerts!=null) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                Text("돌봄 시간 알림",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.dogs_task_reminders),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
                 Switch(timeAlerts && state.enabled,onTimeAlerts,Modifier.testTag("time-alert-toggle"),enabled=state.enabled)
             }
-            Text(if(state.enabled)"ToDo 예정 시간이 되면 이 기기에 알려 드려요. 끄면 알림함에만 남아요."
-                else "가족 소식 푸시를 켜야 시간 알림도 받을 수 있어요.",style=MaterialTheme.typography.bodySmall)
+            Text(if(state.enabled)stringResource(R.string.dogs_get_an_alert_when_a_task_is)
+                else stringResource(R.string.dogs_enable_family_alerts_to_get_reminders),style=MaterialTheme.typography.bodySmall)
         }
     }
 }

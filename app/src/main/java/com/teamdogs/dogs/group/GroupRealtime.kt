@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.group
 
+import com.teamdogs.dogs.localized
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.*
 import kotlinx.coroutines.*
@@ -37,7 +38,7 @@ internal fun groupDays(timezone: String, now: () -> Instant = { Instant.now() })
 internal fun observeGroup(db: FirebaseFirestore, uid: String): Flow<GroupUpdate> =
     db.document("users/$uid").watch().flatMapLatest { userValue ->
         val user = userValue.value.toObject(User::class.java)
-        check(user == null || user.schema_version == 2L) { "지원하지 않는 사용자 데이터 버전이에요." }
+        check(user == null || user.schema_version == 2L) { localized("지원하지 않는 사용자 데이터 버전이에요.", "Unsupported user data version.") }
         val gid = user?.active_group_id
         if (gid == null) flowOf(GroupUpdate(null, userValue.fromCache, loading = userValue.fromCache))
         else flow {
@@ -47,7 +48,7 @@ internal fun observeGroup(db: FirebaseFirestore, uid: String): Flow<GroupUpdate>
                 val group = groupValue.value.toObject(Group::class.java)
                 if (group == null) {
                     if (groupValue.fromCache) flowOf(GroupUpdate(null, fromCache = true, loading = true, groupId = gid))
-                    else throw IllegalStateException("그룹을 찾을 수 없어요.")
+                    else throw IllegalStateException(localized("그룹을 찾을 수 없어요.", "Group not found."))
                 } else groupDays(group.timezone).flatMapLatest { day ->
                     combine(ref.collection("members").watch(), ref.collection("dogs").watch(),
                         ref.collection("todos").watch(), ref.collection("todoLogs").whereEqualTo("occurrence_day", day).watch(),
@@ -57,7 +58,7 @@ internal fun observeGroup(db: FirebaseFirestore, uid: String): Flow<GroupUpdate>
                             values.any { it.fromCache }
                         val people = members.value.toObjects(GroupMember::class.java)
                         if (people.none { it.user_id == uid }) {
-                            if (!cached) throw FirebaseFirestoreException("그룹 소속이 변경됐어요.", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                            if (!cached) throw FirebaseFirestoreException(localized("그룹 소속이 변경됐어요.", "Group membership changed."), FirebaseFirestoreException.Code.PERMISSION_DENIED)
                             GroupUpdate(null, fromCache = true, loading = true, groupId = gid)
                         } else GroupUpdate(GroupSnapshot(user, group, people,
                             dogs.value.toObjects(Dog::class.java).sortedBy { it.id }, todos.value.toObjects(Todo::class.java),
@@ -88,7 +89,7 @@ internal fun observeHistory(db: FirebaseFirestore, groupId: String, day: String,
 // A null dog_id in a snapshotted log means common care, not a missing historical tag.
 internal fun mergeCareHistory(logs: List<TodoLog>, manual: List<CareRecord>, titles: Map<String, Todo>, day: String): List<CareHistoryItem> =
     (logs.mapNotNull { log -> log.done_at?.let {
-        CareHistoryItem(log.id, log.title.ifBlank { titles[log.todo_id]?.title ?: "완료한 돌봄" },
+        CareHistoryItem(log.id, log.title.ifBlank { titles[log.todo_id]?.title ?: localized("완료한 돌봄", "Completed care") },
             if (log.title.isBlank()) log.dog_id ?: titles[log.todo_id]?.dog_id else log.dog_id,
             log.done_by, it, log.occurrence_day, log.todo_id)
     } } + manual.mapNotNull { record -> record.done_at?.let {

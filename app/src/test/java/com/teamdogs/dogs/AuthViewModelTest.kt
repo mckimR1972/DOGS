@@ -70,7 +70,8 @@ class AuthViewModelTest {
     @Test fun passwordMismatchDoesNotCreateAccount() = runTest(dispatcher) {
         val repo = FakeAuth(); val vm = model(repo)
         vm.signUp("민지", "minji@example.com", "Dogs123!", "different"); runCurrent()
-        assertEquals(0, repo.creations); assertEquals("비밀번호가 서로 달라요.", vm.state.message)
+        assertEquals(0, repo.creations); assertEquals("비밀번호가 서로 달라요.", vm.state.message?.text(useEnglish = false))
+        assertEquals("Passwords do not match.", vm.state.message?.text(useEnglish = true))
     }
     @Test fun pendingRequestPreventsRepeatedRegistration() = runTest(dispatcher) {
         val repo = FakeAuth().apply { createGate = CompletableDeferred() }; val vm = model(repo)
@@ -87,7 +88,7 @@ class AuthViewModelTest {
     @Test fun resetUsesGenericConfirmationAndCooldown() = runTest(dispatcher) {
         val repo = FakeAuth(); val vm = model(repo)
         vm.resetPassword("minji@example.com"); runCurrent()
-        assertTrue(vm.state.notice!!.startsWith("가입된 이메일이라면"))
+        assertTrue(vm.state.notice!!.text(useEnglish = false).startsWith("가입된 이메일이라면"))
         vm.resetPassword("minji@example.com"); runCurrent(); assertEquals(1, repo.resets)
         assertNull(vm.state.user)
     }

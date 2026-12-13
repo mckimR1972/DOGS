@@ -1,5 +1,7 @@
 package com.teamdogs.dogs.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.teamdogs.dogs.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +47,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
         else {
             if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp))
+            Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp))
         }
     }
 }
@@ -58,7 +60,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
         contentPadding = PaddingValues(horizontal = 18.dp)) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -67,7 +69,7 @@ fun InverseButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 40.dp), shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface),
-        contentPadding = PaddingValues(horizontal = 16.dp)) { Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp)) }
+        contentPadding = PaddingValues(horizontal = 16.dp)) { Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp)) }
 }
 
 @Composable
@@ -108,7 +110,7 @@ fun DogsTextField(label: String, value: String, onValueChange: (String) -> Unit,
             trailingIcon = when {
                 password -> ({
                     IconButton(onClick = { visible = !visible }, enabled = enabled) {
-                        Icon(if (visible) DogsIcons.EyeOff else DogsIcons.Eye, if (visible) "비밀번호 숨기기" else "비밀번호 보기")
+                        Icon(if (visible) DogsIcons.EyeOff else DogsIcons.Eye, if (visible) stringResource(R.string.dogs_hide_password) else stringResource(R.string.dogs_show_password))
                     }
                 })
                 trailing != null -> trailing
@@ -167,13 +169,14 @@ private fun Initial(name: String, bg: Color, fg: Color, size: Dp, modifier: Modi
 /** Dog filter chip: 40dp, avatar 32dp, selected = inverse surface. */
 @Composable
 fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, dogId: String? = null) {
+    val selectionDescription = stringResource(if (selected) R.string.dogs_selected else R.string.dogs_not_selected)
     val scheme = MaterialTheme.colorScheme
     val bg = if (selected) scheme.inverseSurface else scheme.surfaceContainerLowest
     val fg = if (selected) scheme.inverseOnSurface else scheme.onSurfaceVariant
     Row(modifier.heightIn(min = 40.dp).clip(CircleShape).background(bg)
         .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
         .clickable(role = Role.Tab, onClick = onClick)
-        .semantics { stateDescription = if (selected) "선택됨" else "선택 안 됨" }
+        .semantics { stateDescription = selectionDescription }
         .padding(start = if (dogId != null) 4.dp else 16.dp, end = if (dogId != null) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (dogId != null) DogAvatar(label, dogId, 32.dp)
@@ -188,10 +191,11 @@ fun DogChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
 fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, action: String? = null,
                   onAction: (() -> Unit)? = null, actionEnabled: Boolean = true, actionModifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (count != null) Text(" $count", style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-            color = DogsTheme.colors.textTertiary, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+            if (count != null) Text(" $count", style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                color = DogsTheme.colors.textTertiary, fontWeight = FontWeight.SemiBold)
+        }
         if (action != null && onAction != null) TextLink(action, onAction, actionModifier, enabled = actionEnabled, trailing = DogsIcons.ChevronRight)
     }
 }
@@ -213,7 +217,7 @@ fun TabTopBar(title: String, subtitle: String? = null, actions: @Composable RowS
 @Composable
 fun BackTopBar(title: String, onBack: () -> Unit, enabled: Boolean = true, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, enabled = enabled) { Icon(DogsIcons.Back, "뒤로") }
+        IconButton(onClick = onBack, enabled = enabled) { Icon(DogsIcons.Back, stringResource(R.string.dogs_back)) }
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing()
     }
@@ -307,7 +311,7 @@ fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: 
     val c = DogsTheme.colors
     Row(modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(time.ifBlank { "미정" }, Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+        Text(time.ifBlank { stringResource(R.string.dogs_task_without_time) }, Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
             fontWeight = FontWeight.SemiBold, color = if (late && !done) c.attention else c.textTertiary)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -322,13 +326,17 @@ fun TaskRowItem(time: String, title: String, meta: String, done: Boolean, late: 
         }
         onEdit?.let { edit ->
             IconButton(onClick = edit, enabled = enabled, modifier = if (editTag != null) Modifier.testTag(editTag) else Modifier) {
-                Icon(DogsIcons.Edit, "$title 수정", tint = c.textTertiary)
+                Icon(DogsIcons.Edit, stringResource(R.string.dogs_task_row_item_edit, title), tint = c.textTertiary)
             }
         }
         val tagged = if (toggleTag != null) Modifier.testTag(toggleTag) else Modifier
-        if (done && doneText != null) Box(tagged.heightIn(min = 48.dp).clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = "완료 취소", onClick = onToggle)
-            .semantics { stateDescription = "완료됨" }, contentAlignment = Alignment.Center) { DoneBadge(doneText) }
-        else CheckRing(done, late, onToggle, if (done) "$title 완료 취소" else "$title 완료", tagged, enabled)
+        if (done && doneText != null) {
+            val completedDescription = stringResource(R.string.dogs_completed)
+            Box(tagged.heightIn(min = 48.dp).clip(CircleShape)
+                .clickable(enabled = enabled, role = Role.Checkbox, onClickLabel = stringResource(R.string.dogs_undo), onClick = onToggle)
+                .semantics { stateDescription = completedDescription }, contentAlignment = Alignment.Center) { DoneBadge(doneText) }
+        } else {
+            CheckRing(done, late, onToggle, if (done) stringResource(R.string.dogs_task_row_item_undo, title) else stringResource(R.string.dogs_complete, title), tagged, enabled)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.prototype
 
+import com.teamdogs.dogs.localized
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,12 +18,18 @@ import java.io.File
 import java.time.LocalDate
 import java.util.UUID
 
+internal val starterSchedule get() = listOf(
+    localized("아침 급여", "Breakfast") to "07:30",
+    localized("산책", "Walk") to "19:30",
+    localized("물 갈아주기", "Fresh water") to "12:00",
+)
+
 data class Pet(val id: String, val name: String, val photo: String = "")
 data class CareTask(val id: String, val title: String, val time: String, val petId: String,
     val note: String = "", val done: Boolean = false)
 data class PetPhoto(val id: String, val path: String, val petId: String)
 data class CareState(
-    val ready: Boolean = false, val nickname: String = "", val groupName: String = "우리집",
+    val ready: Boolean = false, val nickname: String = "", val groupName: String = localized("우리집", "Our family"),
     val pets: List<Pet> = emptyList(), val tasks: List<CareTask> = emptyList(),
     val photos: List<PetPhoto> = emptyList(), val requestAnswer: String = "",
     val day: String = LocalDate.now().toString(),
@@ -40,7 +47,7 @@ class LocalCareStore(context: Context, key: String) : CareStore {
         val value = prefs.getString("state", null) ?: return null
         return runCatching {
             val j = JSONObject(value)
-            CareState(j.optBoolean("ready"), j.optString("nickname"), j.optString("group", "우리집"),
+            CareState(j.optBoolean("ready"), j.optString("nickname"), j.optString("group", localized("우리집", "Our family")),
                 j.optJSONArray("pets").objects().map { Pet(it.getString("id"), it.getString("name"), it.optString("photo")) },
                 j.optJSONArray("tasks").objects().map { CareTask(it.getString("id"), it.getString("title"),
                     it.getString("time"), it.getString("pet"), it.optString("note"), it.optBoolean("done")) },
@@ -89,22 +96,45 @@ class CareController(private val store: CareStore, val demo: Boolean) {
     fun prepareSetup(nickname: String, group: String, petName: String, photo: String, starters: Set<String>): CareState? {
         if (nickname.isBlank() || nickname.trim().length > 20 || group.trim().length > 30 || petName.isBlank() || petName.trim().length > 20) return null
         val pet = Pet(state.pets.firstOrNull()?.id ?: "pet-1", petName.trim(), photo)
-        val starterTasks = listOf("아침 급여" to "07:30", "산책" to "19:30", "물 갈아주기" to "12:00")
+        val starterTasks = starterSchedule
             .filter { it.first in starters }.map { CareTask(UUID.nameUUIDFromBytes("${pet.id}:${it.first}".toByteArray()).toString(), it.first, it.second, pet.id) }
-        return state.copy(ready = true, nickname = nickname.trim(), groupName = group.trim().ifBlank { "우리집" },
+        return state.copy(ready = true, nickname = nickname.trim(), groupName = group.trim().ifBlank { localized("우리집", "Our family") },
             pets = listOf(pet) + state.pets.drop(1), tasks = if (state.tasks.isEmpty()) starterTasks else state.tasks,
             day = LocalDate.now().toString())
     }
 }
 
-fun sampleCareState() = CareState(ready = true, nickname = "민지", pets = listOf(Pet("kong", "콩이"), Pet("bori", "보리")),
+// Only the built-in sample IDs are translated. Keep custom tasks, photos and progress intact.
+internal fun CareState.localizedDemo(): CareState {
+    val sample = sampleCareState()
+    val defaults = sample.tasks.associateBy { it.id }
+    return copy(
+        groupName = if (groupName in setOf("우리집", "Our family")) sample.groupName else groupName,
+        nickname = if (nickname in setOf("민지", "Minji")) sample.nickname else nickname,
+        pets = pets.map { pet ->
+            val original = sample.pets.find { it.id == pet.id }
+            if (original == null || pet.name !in setOf("콩이", "Kongi", "보리", "Bori")) pet
+            else pet.copy(name = original.name)
+        },
+        tasks = tasks.map { task ->
+            defaults[task.id]?.let { task.copy(title = it.title, note = it.note) } ?: task
+        },
+        requestAnswer = when (requestAnswer) {
+            "샘플 요청을 수락했어요.", "Demo request accepted." -> localized("샘플 요청을 수락했어요.", "Demo request accepted.")
+            "샘플 요청을 거절했어요.", "Demo request declined." -> localized("샘플 요청을 거절했어요.", "Demo request declined.")
+            else -> requestAnswer
+        },
+    )
+}
+
+fun sampleCareState() = CareState(ready = true, nickname = localized("민지", "Minji"), pets = listOf(Pet("kong", localized("콩이", "Kongi")), Pet("bori", localized("보리", "Bori"))),
     tasks = listOf(
-        CareTask("breakfast", "아침 급여", "07:30", "kong", "사료 80g", true),
-        CareTask("morning-walk", "아침 산책", "08:10", "bori", "동네 한 바퀴", true),
-        CareTask("brush", "빗질", "12:05", "kong", "털을 부드럽게 정리해요", true),
-        CareTask("water", "물그릇 갈기", "15:20", "bori", "깨끗한 물로 교체", true),
-        CareTask("dinner", "저녁 급여", "17:30", "kong", "사료 80g"),
-        CareTask("evening-walk", "저녁 산책", "19:30", "bori", "40분"),
+        CareTask("breakfast", localized("아침 급여", "Breakfast"), "07:30", "kong", localized("사료 80g", "80 g of food"), true),
+        CareTask("morning-walk", localized("아침 산책", "Morning walk"), "08:10", "bori", localized("동네 한 바퀴", "Around the block"), true),
+        CareTask("brush", localized("빗질", "Brushing"), "12:05", "kong", localized("털을 부드럽게 정리해요", "Brush gently"), true),
+        CareTask("water", localized("물그릇 갈기", "Change water"), "15:20", "bori", localized("깨끗한 물로 교체", "Refill with clean water"), true),
+        CareTask("dinner", localized("저녁 급여", "Dinner"), "17:30", "kong", localized("사료 80g", "80 g of food")),
+        CareTask("evening-walk", localized("저녁 산책", "Evening walk"), "19:30", "bori", localized("40분", "40 min")),
     ))
 
 // The system photo picker grants access only to the selected image. No storage permission or cloud upload.
@@ -112,12 +142,12 @@ suspend fun importLocalPhoto(context: Context, uri: Uri, ownerKey: String): Stri
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "사진을 읽지 못했어요." }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { localized("사진을 읽지 못했어요.", "Could not read photo.") }
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
     val bitmap = resolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-    } ?: error("사진을 읽지 못했어요.")
+    } ?: error(localized("사진을 읽지 못했어요.", "Could not read photo."))
     val exif = resolver.openInputStream(uri)?.use { stream -> runCatching { ExifInterface(stream) }.getOrNull() }
     val matrix = Matrix().apply {
         if (exif != null) {

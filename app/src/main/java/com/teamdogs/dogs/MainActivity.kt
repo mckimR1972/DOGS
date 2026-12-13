@@ -41,11 +41,16 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.teamdogs.dogs.auth.AuthViewModel
 import com.teamdogs.dogs.ui.auth.LoginScreen
+import com.teamdogs.dogs.ui.auth.LanguageDialog
 import com.teamdogs.dogs.ui.theme.DOGSTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(AppLanguage.wrap(base))
+    }
+
     private lateinit var authViewModel: AuthViewModel
     private lateinit var credentialManager: CredentialManager
 
@@ -63,7 +68,7 @@ class MainActivity : ComponentActivity() {
     private var notificationsEnabled by mutableStateOf(false)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshNotificationStatus()
-        if (!it) Toast.makeText(this, "알림 없이도 앱을 사용할 수 있어요.", Toast.LENGTH_SHORT).show()
+        if (!it) Toast.makeText(this, localized("알림 없이도 앱을 사용할 수 있어요.", "You can use DOGS without notifications."), Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {
@@ -94,16 +99,16 @@ class MainActivity : ComponentActivity() {
     private fun sendTestNotification() {
         refreshNotificationStatus()
         if (!notificationsEnabled) {
-            Toast.makeText(this, "알림 허용 후 테스트 알림을 다시 눌러 주세요.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, localized("알림 허용 후 테스트 알림을 다시 눌러 주세요.", "Allow notifications and try again."), Toast.LENGTH_SHORT).show()
             requestNotifications()
             return
         }
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("dogs_care_test", "돌봄 테스트", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel("dogs_care_test", localized("돌봄 테스트", "Test alert"), NotificationManager.IMPORTANCE_DEFAULT))
         val notification = NotificationCompat.Builder(this, "dogs_care_test")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("DOGS · 돌봄 알림")
-            .setContentText("알림이 잘 도착했어요. 함께 돌보는 하루를 시작해 보세요.")
+            .setContentTitle(localized("DOGS · 돌봄 알림", "DOGS: Care reminder"))
+            .setContentText(localized("알림이 잘 도착했어요. 함께 돌보는 하루를 시작해 보세요.", "Notifications are working. You’re ready to share care."))
             .setAutoCancel(true).build()
         try { manager.notify(1001, notification) }
         catch (_: SecurityException) { refreshNotificationStatus() }
@@ -117,8 +122,16 @@ class MainActivity : ComponentActivity() {
         authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         credentialManager = CredentialManager.create(applicationContext)
         enableEdgeToEdge()
+        val needsLanguage = !AppLanguage.hasSelection(this)
         setContent {
             DOGSTheme {
+                if (needsLanguage) {
+                    LanguageDialog(onBack = ::finish) { english ->
+                        AppLanguage.select(this@MainActivity, english)
+                        recreate()
+                    }
+                    return@DOGSTheme
+                }
                 var preview by rememberSaveable { mutableStateOf(BuildConfig.DEBUG && intent.getBooleanExtra("preview", false)) }
                 val user = authViewModel.state.user
                 LaunchedEffect(user?.uid) {PushManager.get(applicationContext).sync()}
@@ -169,25 +182,30 @@ class MainActivity : ComponentActivity() {
                     val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
                     authViewModel.signInWithGoogle(googleCredential.idToken)
                 } else {
-                    authViewModel.finishAction("지원하지 않는 로그인 응답입니다. 다시 시도해 주세요.")
+                    authViewModel.finishAction(LocalizedMessage("지원하지 않는 로그인 응답입니다. 다시 시도해 주세요.", "Unsupported sign-in response. Try again."))
                 }
             } catch (_: GetCredentialCancellationException) {
-                authViewModel.finishAction("로그인을 취소했어요. 준비되면 다시 눌러 주세요.")
+                authViewModel.finishAction(LocalizedMessage("로그인을 취소했어요. 준비되면 다시 눌러 주세요.", "Sign-in canceled. Try again when ready."))
             } catch (_: NoCredentialException) {
-                authViewModel.finishAction("기기에 Google 계정을 추가한 뒤 다시 시도해 주세요.")
+                authViewModel.finishAction(LocalizedMessage("기기에 Google 계정을 추가한 뒤 다시 시도해 주세요.", "Add a Google account to this device and try again."))
             } catch (_: GoogleIdTokenParsingException) {
-                authViewModel.finishAction("Google 로그인 정보를 읽지 못했어요. 다시 시도해 주세요.")
+                authViewModel.finishAction(LocalizedMessage("Google 로그인 정보를 읽지 못했어요. 다시 시도해 주세요.", "Could not read your Google sign-in details. Try again."))
             } catch (_: GetCredentialException) {
                 // The SHA-1 hint is something only a developer can act on, so it stays out of release builds.
                 authViewModel.finishAction(
-                    "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요." +
-                        if (BuildConfig.DEBUG) "\n(개발용) Firebase의 SHA-1 설정도 확인해 주세요." else "",
+                    if (BuildConfig.DEBUG) LocalizedMessage(
+                        "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요.\n(개발용) Firebase의 SHA-1 설정도 확인해 주세요.",
+                        "Could not open Google sign-in. Check your connection and Google Play services, then try again.\n(Dev) Check the Firebase SHA-1 configuration.",
+                    ) else LocalizedMessage(
+                        "Google 로그인 창을 열지 못했어요. 인터넷 연결과 Google Play 서비스를 확인한 뒤 다시 시도해 주세요.",
+                        "Could not open Google sign-in. Check your connection and Google Play services, then try again.",
+                    ),
                 )
             } catch (error: CancellationException) {
                 authViewModel.finishAction()
                 throw error
             } catch (_: Exception) {
-                authViewModel.finishAction("로그인을 시작하지 못했어요. 앱을 다시 열고 시도해 주세요.")
+                authViewModel.finishAction(LocalizedMessage("로그인을 시작하지 못했어요. 앱을 다시 열고 시도해 주세요.", "Could not start sign-in. Reopen the app and try again."))
             }
         }
     }
@@ -201,7 +219,7 @@ class MainActivity : ComponentActivity() {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 authViewModel.finishAction()
             } catch (_: ClearCredentialException) {
-                authViewModel.finishAction("로그아웃됐어요. 다음 로그인에서 계정을 다시 확인해 주세요.")
+                authViewModel.finishAction(LocalizedMessage("로그아웃됐어요. 다음 로그인에서 계정을 다시 확인해 주세요.", "Signed out. Check your account next time you sign in."))
             } catch (error: CancellationException) {
                 authViewModel.finishAction()
                 throw error
