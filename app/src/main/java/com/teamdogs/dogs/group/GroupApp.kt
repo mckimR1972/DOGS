@@ -3,7 +3,7 @@ package com.teamdogs.dogs.group
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.AppLanguage
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.push.*
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -36,7 +36,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 data class GroupUiState(val snapshot: GroupSnapshot? = null, val initialized: Boolean = false,
-    val busy: Boolean = false, val error: String? = null, val syncing: Boolean = true)
+    val busy: Boolean = false, val error: LocalizedMessage? = null, val syncing: Boolean = true)
 
 class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupUiState())
@@ -59,14 +59,14 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
         watchdog = viewModelScope.launch {
             kotlinx.coroutines.delay(25_000)
             if (!mutable.value.initialized) mutable.value = mutable.value.copy(busy = writing,
-                error = localized("서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.", "Waiting for the server. Check your connection or try again."))
+                error = LocalizedMessage("서버 연결을 기다리고 있어요. 인터넷 연결을 확인하거나 다시 시도해 주세요.", "Waiting for the server. Check your connection or try again."))
         }
         observation = viewModelScope.launch {
             repository.observe().retryWhen { error, attempt ->
                 if (error is CancellationException) throw error
                 val denied = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                mutable.value = if (denied) GroupUiState(busy = writing, error = localized("그룹 소속을 다시 확인하고 있어요.", "Checking group membership…"))
-                    else mutable.value.copy(busy = writing, syncing = true, error = localized("실시간 연결을 다시 시도하고 있어요.", "Reconnecting to live updates…"))
+                mutable.value = if (denied) GroupUiState(busy = writing, error = LocalizedMessage("그룹 소속을 다시 확인하고 있어요.", "Checking group membership…"))
+                    else mutable.value.copy(busy = writing, syncing = true, error = LocalizedMessage("실시간 연결을 다시 시도하고 있어요.", "Reconnecting to live updates…"))
                 kotlinx.coroutines.delay(minOf(1_000L * (attempt + 1), 10_000L))
                 true
             }.collect { update ->
@@ -82,23 +82,23 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
      * The screen-wide [GroupUiState.error] is replaced by the next live snapshot, so a dialog that must keep
      * its own failure on screen reads it from this callback instead.
      */
-    private fun write(onResult: (String?) -> Unit = {}, action: suspend () -> Unit) {
-        if (mutable.value.syncing) { onResult(localized("연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요.", "Checking connection. Try again shortly.")); return }
-        if (writing) { onResult(localized("다른 저장을 마무리하고 있어요. 잠시 후 다시 시도해 주세요.", "Finishing another save. Try again shortly.")); return }
+    private fun write(onResult: (LocalizedMessage?) -> Unit = {}, action: suspend () -> Unit) {
+        if (mutable.value.syncing) { onResult(LocalizedMessage("연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요.", "Checking connection. Try again shortly.")); return }
+        if (writing) { onResult(LocalizedMessage("다른 저장을 마무리하고 있어요. 잠시 후 다시 시도해 주세요.", "Finishing another save. Try again shortly.")); return }
         writing = true
         mutable.value = mutable.value.copy(busy = true, error = null)
         viewModelScope.launch {
-            var failure: String? = null
+            var failure: LocalizedMessage? = null
             try { action() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                val message = if (e is UserFacingException) e.message else when ((e as? FirebaseFirestoreException)?.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> localized("이 작업의 권한이 없거나 그룹 소속이 변경됐어요.", "You don’t have permission or your membership changed.")
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
+                val message = if (e is UserFacingException) e.text else when ((e as? FirebaseFirestoreException)?.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> LocalizedMessage("이 작업의 권한이 없거나 그룹 소속이 변경됐어요.", "You don’t have permission or your membership changed.")
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> LocalizedMessage("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
                     else -> groupActionError(e)
                 }
                 mutable.value = mutable.value.copy(error = message)
-                failure = message ?: localized("저장하지 못했어요. 잠시 후 다시 시도해 주세요.", "Could not save. Try again shortly.")
+                failure = message
             } finally {
                 writing = false; mutable.value = mutable.value.copy(busy = false)
             }
@@ -112,13 +112,13 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
         if (snapshot.group.id != groupId || snapshot.day != day) return
         write { repository.setCompleted(groupId, id, day, completed) }
     }
-    fun addDog(dog: Dog, onResult: (String?) -> Unit = {}) = write(onResult) { repository.addDog(dog) }
-    fun saveDog(dog: Dog, onResult: (String?) -> Unit = {}) = write(onResult) { repository.saveDog(dog) }
-    fun updateMyName(groupId: String, name: String, onResult: (String?) -> Unit = {}) =
+    fun addDog(dog: Dog, onResult: (LocalizedMessage?) -> Unit = {}) = write(onResult) { repository.addDog(dog) }
+    fun saveDog(dog: Dog, onResult: (LocalizedMessage?) -> Unit = {}) = write(onResult) { repository.saveDog(dog) }
+    fun updateMyName(groupId: String, name: String, onResult: (LocalizedMessage?) -> Unit = {}) =
         write(onResult) { repository.updateMyName(groupId, name) }
     /** Runs another repository action (profile photos) with the same busy/error handling. */
     fun perform(action: suspend () -> Unit) = write(action = action)
-    fun deleteDog(groupId: String, dogId: String, onResult: (String?) -> Unit = {}) = write(onResult) {
+    fun deleteDog(groupId: String, dogId: String, onResult: (LocalizedMessage?) -> Unit = {}) = write(onResult) {
         try { repository.deleteDog(groupId, dogId) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -137,12 +137,12 @@ class GroupViewModel(private val repository: GroupLiveRepository) : ViewModel() 
  */
 internal class DialogRequest {
     var saving by mutableStateOf(false); private set
-    var error by mutableStateOf<String?>(null); private set
+    var error by mutableStateOf<LocalizedMessage?>(null); private set
     private var token = 0
     /** Call when the dialog opens or closes. */
     fun reset() { token++; saving = false; error = null }
     /** Marks a request as sent and returns the callback to hand to the view model. */
-    fun start(onSuccess: () -> Unit): (String?) -> Unit {
+    fun start(onSuccess: () -> Unit): (LocalizedMessage?) -> Unit {
         val mine = ++token
         saving = true; error = null
         return { failure ->
@@ -213,7 +213,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         showManagement = false
     }
     if (!ui.initialized) {
-        GroupLoadingScreen(ui.error, model::refresh, onExit)
+        GroupLoadingScreen(ui.error?.text(), model::refresh, onExit)
         return
     }
     if (snapshot == null) {
@@ -236,7 +236,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                     setupController.restore(seed)
                     model.create(seed); true
                 }
-            }, saving = ui.busy, saveError = ui.error, cloudSetup = true, groupSetup = true)
+            }, saving = ui.busy, saveError = ui.error?.text(), cloudSetup = true, groupSetup = true)
         return
     }
     val accountKey = "group_${account.uid}_${snapshot.group.id}"
@@ -360,7 +360,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
             Text(stringResource(R.string.dogs_checking_connection_showing_saved_data), style = MaterialTheme.typography.bodyMedium)
         }
         ui.error?.let { Banner(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), icon = DogsIcons.Info) {
-            Text(it, style = MaterialTheme.typography.bodyMedium) } }
+            Text(it.text(), style = MaterialTheme.typography.bodyMedium) } }
         PrototypeApp(accountKey, false, account.name, notificationsEnabled, onRequestNotifications, onTestNotification,
             onExit, controller, cloudGroup = snapshot, onSetTaskCompleted = { id, completed -> model.complete(snapshot.group.id, snapshot.day, id, completed) },
             onAddTodo = { selectedId ->
@@ -410,8 +410,10 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         onEdit={showProposalPicker=false;proposalTarget=it}, onDismiss={showProposalPicker=false}, proposal=true)
     proposalTarget?.takeIf{!canManageTodos}?.let { original ->
         var reason by rememberSaveable(snapshot.group.id,original.id) { mutableStateOf("") }
+        // Read on every composition, never stored, so the current language's resource is always the one shown.
+        val reconnecting = stringResource(R.string.dogs_check_your_connection_and_send_again)
         TodoEditorDialog(original,false,snapshot.dogs,
-            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) stringResource(R.string.dogs_check_your_connection_and_send_again) else null),
+            TodoEditorState(changeUi.busy,changeUi.error ?: if(ui.syncing) LocalizedMessage(reconnecting, reconnecting) else null),
             onDismiss={if(!changeUi.busy)proposalTarget=null},
             onSave={draft->if(!ui.syncing)changeModel.propose(snapshot,original,draft,reason){proposalTarget=null;showChangeInbox=true}},
             onDelete={},proposal=true,extraContent={DogsTextField(stringResource(R.string.dogs_reason_optional),reason,{reason=it.take(500)},
@@ -455,7 +457,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
                 !canManageTodos -> stringResource(R.string.dogs_only_the_group_owner_can_remove_a)
                 snapshot.dogs.size <= 1 -> stringResource(R.string.dogs_your_group_needs_at_least_one_dog)
                 else -> null
-            }, saving = dogRequest.saving, blocked = ui.busy || ui.syncing, error = dogRequest.error)
+            }, saving = dogRequest.saving, blocked = ui.busy || ui.syncing, error = dogRequest.error?.text())
     }
     if (editingProfile) {
         val me = snapshot.members.find { it.user_id == account.uid }
@@ -463,7 +465,7 @@ fun GroupApp(account: SignedInUser, notificationsEnabled: Boolean, onRequestNoti
         MyProfileDialog(snapshot.user.name, ProfilePhotoState(profileFile(me?.photo.orEmpty()), !me?.photo.isNullOrBlank(), ui.busy || ui.syncing,
             onPick = { uri -> model.perform { profiles.upload(uri, null) } }, onRemove = { model.perform { profiles.remove(null) } }),
             onSaveName = { model.updateMyName(snapshot.group.id, it, profileRequest.start(closeProfile)) }, onDismiss = closeProfile,
-            saving = profileRequest.saving, blocked = ui.busy || ui.syncing, error = profileRequest.error)
+            saving = profileRequest.saving, blocked = ui.busy || ui.syncing, error = profileRequest.error?.text())
     }
 }
 

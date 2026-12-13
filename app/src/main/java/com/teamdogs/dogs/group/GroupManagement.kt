@@ -2,7 +2,7 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.LocalizedMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -35,7 +35,7 @@ class FirebaseGroupMembershipRepository(private val functions: FirebaseFunctions
                 "closeIfLast" to closeIfLast, "operationId" to operationId)).awaitGroup()
     }
 }
-data class GroupManagementState(val busy: Boolean = false, val error: String? = null)
+data class GroupManagementState(val busy: Boolean = false, val error: LocalizedMessage? = null)
 class GroupManagementViewModel(private val repository: GroupMembershipRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupManagementState())
     val state = mutable.asStateFlow()
@@ -56,8 +56,8 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
     }
     private fun failed(e: Exception) {
         val message = when ((e as? FirebaseFunctionsException)?.code) {
-            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("구성원이 변경됐거나 먼저 그룹장 위임이 필요해요. 그룹 정보를 다시 확인해 주세요.", "Membership changed or you need to transfer ownership first. Check the group details.")
-            FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹 소속이나 그룹장 권한이 변경됐어요. 그룹 정보를 다시 확인해 주세요.", "Your membership or role changed. Check the group details.")
+            FirebaseFunctionsException.Code.FAILED_PRECONDITION -> LocalizedMessage("구성원이 변경됐거나 먼저 그룹장 위임이 필요해요. 그룹 정보를 다시 확인해 주세요.", "Membership changed or you need to transfer ownership first. Check the group details.")
+            FirebaseFunctionsException.Code.PERMISSION_DENIED -> LocalizedMessage("현재 그룹 소속이나 그룹장 권한이 변경됐어요. 그룹 정보를 다시 확인해 주세요.", "Your membership or role changed. Check the group details.")
             else -> groupActionError(e)
         }
         mutable.value = GroupManagementState(error = message)
@@ -78,7 +78,7 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                 trackColor = DogsTheme.colors.divider)
             ui.error?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(it.text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 // Membership is watched live; this is only a way out when a failed change left it uncertain.
                 TextLink(stringResource(R.string.dogs_refresh_group), onRefresh, enabled = !ui.busy)
             }
@@ -117,7 +117,7 @@ class GroupManagementViewModel(private val repository: GroupMembershipRepository
                 Text(if (action == "transfer") stringResource(R.string.dogs_transfer_ownership_confirmation, selected?.let(snapshot::memberName).toString())
                     else if (lastLeader) stringResource(R.string.dogs_when_the_last_member_leaves_the_group)
                     else stringResource(R.string.dogs_you_ll_lose_access_to_group_photos), style = MaterialTheme.typography.bodyMedium)
-                ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                ui.error?.let { Text(it.text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                     trackColor = DogsTheme.colors.divider)
             } },

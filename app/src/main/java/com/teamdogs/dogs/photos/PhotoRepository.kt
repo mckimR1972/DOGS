@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.photos
 
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.localized
 import android.content.Context
 import android.net.Uri
@@ -8,6 +9,7 @@ import com.google.firebase.firestore.*
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.*
 import com.teamdogs.dogs.group.Photo
+import com.teamdogs.dogs.group.UserFacingException
 import com.teamdogs.dogs.group.awaitGroup
 import com.teamdogs.dogs.prototype.importLocalPhoto
 import kotlinx.coroutines.*
@@ -55,7 +57,7 @@ class FirebasePhotoRepository(
         val id=UUID.randomUUID().toString()
         val imported=File(importLocalPhoto(context,uri,"upload_$uid"))
         try {
-            require(imported.length() in 1..5L*1024*1024) { localized("사진 용량이 너무 커요. 다른 사진을 선택해 주세요.", "Photo too large. Choose a different photo.") }
+            if(imported.length() !in 1..5L*1024*1024) throw UserFacingException(LocalizedMessage("사진 용량이 너무 커요. 다른 사진을 선택해 주세요.", "Photo too large. Choose a different photo."))
             val image=File(draftDir,"$id.jpg"); imported.copyTo(image,overwrite=true)
             val json=JSONObject().put("id",id).put("dogId",dogId ?: JSONObject.NULL)
             File(draftDir,"pending.tmp").writeText(json.toString())
@@ -82,7 +84,7 @@ class FirebasePhotoRepository(
             // The server checks staging existence; missing-object metadata reads can return 403 in production.
             val exists=result["upload_exists"] == true
             if(!exists) {
-                require(draft.file.isFile) { localized("선택한 사진 파일이 없어요. 취소 후 다시 선택해 주세요.", "Photo not found. Cancel and select it again.") }
+                if(!draft.file.isFile) throw UserFacingException(LocalizedMessage("선택한 사진 파일이 없어요. 취소 후 다시 선택해 주세요.", "Photo not found. Cancel and select it again."))
                 val task=ref.putFile(Uri.fromFile(draft.file),StorageMetadata.Builder().setContentType("image/jpeg").build())
                 task.addOnProgressListener { progress((it.bytesTransferred.toFloat()/it.totalByteCount.coerceAtLeast(1))*0.9f) }
                 try { task.awaitGroup() } catch(e: CancellationException) { task.cancel(); throw e }

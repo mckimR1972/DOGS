@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.group
 
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.localized
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.*
@@ -212,20 +213,20 @@ class FirestoreGroupRepository(private val account: SignedInUser,
 }
 
 /** An error whose message is already written for the user. */
-class UserFacingException(message: String, cause: Throwable? = null) : Exception(message, cause)
-fun profileError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
-    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹 구성원만 바꿀 수 있어요.", "Only current members can make changes.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND -> localized("삭제된 반려견이에요.", "This dog was removed.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.INVALID_ARGUMENT -> localized("사진이나 이름을 다시 확인해 주세요.", "Check the photo and name.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
-    else -> localized("프로필을 저장하지 못했어요. 다시 시도해 주세요.", "Could not save your profile. Try again.")
+class UserFacingException(val text: LocalizedMessage, cause: Throwable? = null) : Exception(text.korean, cause)
+fun profileError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): LocalizedMessage = when (code) {
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> LocalizedMessage("현재 그룹 구성원만 바꿀 수 있어요.", "Only current members can make changes.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND -> LocalizedMessage("삭제된 반려견이에요.", "This dog was removed.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.INVALID_ARGUMENT -> LocalizedMessage("사진이나 이름을 다시 확인해 주세요.", "Check the photo and name.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> LocalizedMessage("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
+    else -> LocalizedMessage("프로필을 저장하지 못했어요. 다시 시도해 주세요.", "Could not save your profile. Try again.")
 }
-fun dogDeleteError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): String = when (code) {
-    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("그룹장만 반려견을 삭제할 수 있어요.", "Only the owner can remove a dog.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("마지막 반려견은 삭제할 수 없어요. 다른 반려견을 먼저 추가해 주세요.", "Add another dog before removing the last one.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> localized("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
-    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> localized("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
-    else -> localized("반려견을 삭제하지 못했어요. 새로고침 후 다시 시도해 주세요.", "Could not remove the dog. Refresh and try again.")
+fun dogDeleteError(code: com.google.firebase.functions.FirebaseFunctionsException.Code): LocalizedMessage = when (code) {
+    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> LocalizedMessage("그룹장만 반려견을 삭제할 수 있어요.", "Only the owner can remove a dog.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION -> LocalizedMessage("마지막 반려견은 삭제할 수 없어요. 다른 반려견을 먼저 추가해 주세요.", "Add another dog before removing the last one.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> LocalizedMessage("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
+    com.google.firebase.functions.FirebaseFunctionsException.Code.UNAVAILABLE -> LocalizedMessage("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", "Can’t reach the server. Check your connection.")
+    else -> LocalizedMessage("반려견을 삭제하지 못했어요. 새로고침 후 다시 시도해 주세요.", "Could not remove the dog. Refresh and try again.")
 }
 
 internal suspend fun <T> Task<T>.awaitGroup(): T = suspendCancellableCoroutine { continuation ->

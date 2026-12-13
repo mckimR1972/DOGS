@@ -2,7 +2,7 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.AppLanguage
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -56,15 +56,15 @@ class FirebaseGroupInviteRepository(private val functions: FirebaseFunctions = F
         call("joinCareGroup", mapOf("code" to code, "groupId" to preview.groupId, "name" to name, "operationId" to operationId))
     }
 }
-fun groupActionError(e: Exception): String = when ((e as? FirebaseFunctionsException)?.code) {
-    FirebaseFunctionsException.Code.NOT_FOUND -> localized("사용할 수 없는 초대 코드예요. 그룹장에게 새 코드를 요청해 주세요.", "Invalid invite code. Ask the owner for a new one.")
-    FirebaseFunctionsException.Code.PERMISSION_DENIED -> localized("현재 그룹장만 초대 코드를 관리할 수 있어요.", "Only the current owner can manage invite codes.")
-    FirebaseFunctionsException.Code.FAILED_PRECONDITION -> localized("이미 다른 그룹에 소속되어 있거나 소속 확인이 필요해요. 그룹 정보를 다시 확인해 주세요.", "You may already be in a group. Check your membership.")
-    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> localized("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
-    FirebaseFunctionsException.Code.UNAUTHENTICATED -> localized("로그인과 이메일 인증 상태를 다시 확인해 주세요.", "Check that you’re signed in and your email is verified.")
-    else -> localized("서버 응답을 확인하지 못했어요. 그룹 정보를 새로고침하거나 다시 시도해 주세요.", "No confirmation from the server. Refresh your group or try again.")
+fun groupActionError(e: Exception): LocalizedMessage = when ((e as? FirebaseFunctionsException)?.code) {
+    FirebaseFunctionsException.Code.NOT_FOUND -> LocalizedMessage("사용할 수 없는 초대 코드예요. 그룹장에게 새 코드를 요청해 주세요.", "Invalid invite code. Ask the owner for a new one.")
+    FirebaseFunctionsException.Code.PERMISSION_DENIED -> LocalizedMessage("현재 그룹장만 초대 코드를 관리할 수 있어요.", "Only the current owner can manage invite codes.")
+    FirebaseFunctionsException.Code.FAILED_PRECONDITION -> LocalizedMessage("이미 다른 그룹에 소속되어 있거나 소속 확인이 필요해요. 그룹 정보를 다시 확인해 주세요.", "You may already be in a group. Check your membership.")
+    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> LocalizedMessage("시도가 너무 많아요. 잠시 후 다시 시도해 주세요.", "Too many attempts. Try again later.")
+    FirebaseFunctionsException.Code.UNAUTHENTICATED -> LocalizedMessage("로그인과 이메일 인증 상태를 다시 확인해 주세요.", "Check that you’re signed in and your email is verified.")
+    else -> LocalizedMessage("서버 응답을 확인하지 못했어요. 그룹 정보를 새로고침하거나 다시 시도해 주세요.", "No confirmation from the server. Refresh your group or try again.")
 }
-data class GroupInviteState(val busy: Boolean = false, val error: String? = null,
+data class GroupInviteState(val busy: Boolean = false, val error: LocalizedMessage? = null,
     val preview: InvitePreview? = null, val checkedCode: String = "", val invite: GroupInvite? = null)
 class GroupInviteViewModel(private val repository: GroupInviteRepository) : ViewModel() {
     private val mutable = MutableStateFlow(GroupInviteState())
@@ -149,7 +149,7 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
                 trackColor = DogsTheme.colors.divider)
             ui.error?.let { message ->
                 Banner(icon = DogsIcons.Info) {
-                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    Text(message.text(), style = MaterialTheme.typography.bodyMedium)
                     // Membership is watched live; this is only a way out when a failed join left it uncertain.
                     TextLink(stringResource(R.string.dogs_refresh_group), onRefresh, Modifier.offset(x = (-8).dp), enabled = !ui.busy)
                 }
@@ -180,7 +180,7 @@ class GroupInviteViewModel(private val repository: GroupInviteRepository) : View
             Text(stringResource(R.string.dogs_after_signing_in_your_family_can_join), style = MaterialTheme.typography.bodyMedium)
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary,
                 trackColor = DogsTheme.colors.divider)
-            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ui.error?.let { Text(it.text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (invite != null) {
                 FeatureCard {
                     Text(invite.code.chunked(4).joinToString(" "), style = MaterialTheme.typography.headlineMedium,

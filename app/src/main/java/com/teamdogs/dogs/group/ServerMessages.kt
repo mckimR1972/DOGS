@@ -1,6 +1,7 @@
 package com.teamdogs.dogs.group
 
 import com.teamdogs.dogs.AppLanguage
+import com.teamdogs.dogs.LocalizedMessage
 
 // Older and current cloud functions send Korean system copy. Never translate a user’s task or request.
 internal fun Notification.displayBody(): String = when {
@@ -9,8 +10,11 @@ internal fun Notification.displayBody(): String = when {
     else -> body
 }
 
-internal fun systemMessage(value: String): String {
-    if (!AppLanguage.english) return value
+/** Server text kept in UI state: both languages are stored so a later language switch still shows the right one. */
+internal fun serverMessage(korean: String) = LocalizedMessage(korean, systemMessage(korean, english = true))
+
+internal fun systemMessage(value: String, english: Boolean = AppLanguage.english): String {
+    if (!english) return value
     return when (value) {
         "돌봄 할 시간이에요" -> "Time for care"
         "돌봄 요청을 수락했어요" -> "Care request accepted"
