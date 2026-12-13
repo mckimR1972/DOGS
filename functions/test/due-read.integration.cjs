@@ -8,7 +8,8 @@ initializeApp({projectId:'demo-dogs-onboarding'});
 const db=getFirestore();
 const {deliver,notificationRef}=require('../inbox');
 let count=0;const ok=s=>{console.log('PASS',++count,s)};
-const until=async(check,ms=20000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await check())return true;await new Promise(r=>setTimeout(r,300))}return false};
+// Generous wait: on a slow PC each cold function worker can take several seconds and triggers queue up.
+const until=async(check,ms=90000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await check())return true;await new Promise(r=>setTimeout(r,300))}return false};
 (async()=>{
  const gid='due-read-'+randomUUID(),[a,b]=[randomUUID(),randomUUID()],day='2026-12-04',old=Timestamp.fromMillis(Date.now()-86400000);
  await db.doc(`groups/${gid}`).set({leader_id:a,timezone:'Asia/Seoul'});
