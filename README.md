@@ -292,6 +292,9 @@ Firebase 콘솔 접근이 필요한 개발자는 본인 Google 계정으로 프�
 - [백엔드 협업 기준](BACKEND_CONTRACT.md): 담당 범위와 인터페이스
 - [Firestore 설정](FIRESTORE_SETUP.md): 서버 설정·로컬 테스트
 - [화면 테스트](PROTOTYPE_TESTING.md): 실제 로그인과 샘플 체험
+- [코드 구조](ARCHITECTURE.md): 앱 패키지와 서버 함수의 역할, 화면부터 Firebase까지의 흐름
+- [한국어·영어 문구](LOCALIZATION.md): 문구 추가 절차와 서버 문구 번역 규칙
+- [테스트 실행](TESTING.md): 테스트 종류별 실행 방법과 자주 만나는 문제
 
 ---
 
