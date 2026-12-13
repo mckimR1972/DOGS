@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native first-window equivalents of the Compose theme, before Compose can draw. -->
+    <color name="launch_paper">#F5F6F3</color>
+    <color name="launch_ink">#17201C</color>
+    <color name="launch_done">#24614B</color>
+    <color name="launch_outline">#C3C9C5</color>
+    <color name="launch_next">#965210</color>
+    <color name="launch_next_fill">#F6ECE0</color>
+
+    <style name="Theme.DOGS.Launch" parent="Theme.DOGS">
+        <item name="android:windowBackground">@drawable/dogs_starting_window</item>
+    </style>
+</resources>

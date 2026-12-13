@@ -1,0 +1,106 @@
+// Real callable/rules transactions against local emulators only.
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {initializeApp,deleteApp}=require('firebase/app');
+const {getAuth,connectAuthEmulator,signInAnonymously,createUserWithEmailAndPassword}=require('firebase/auth');
+const {getFirestore,connectFirestoreEmulator,doc,setDoc,updateDoc,deleteDoc,getDoc}=require('firebase/firestore');
+const {getFunctions,connectFunctionsEmulator,httpsCallable}=require('firebase/functions');
+const admin=require('firebase-admin/app');const {getFirestore:adminDB,Timestamp}=require('firebase-admin/firestore');
+const project='demo-dogs-onboarding';assert.equal(process.env.GCLOUD_PROJECT,project);assert.ok(process.env.FIRESTORE_EMULATOR_HOST);assert.ok(process.env.FIREBASE_AUTH_EMULATOR_HOST);
+admin.initializeApp({projectId:project});const db=adminDB(),apps=[];let count=0;
+const ok=s=>{count++;console.log('PASS',s)};
+async function denied(p,code,s){await assert.rejects(p,e=>e.code===code);ok(s)}
+async function client(password=false){const app=initializeApp({projectId:project,apiKey:'fake',appId:'care-test'},randomUUID());apps.push(app);
+ const auth=getAuth(app);connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+ if(password)await createUserWithEmailAndPassword(auth,`${randomUUID()}@example.test`,'Dogs123!');else await signInAnonymously(auth);
+ const fs=getFirestore(app);connectFirestoreEmulator(fs,'127.0.0.1',8080);const fn=getFunctions(app,'asia-northeast3');connectFunctionsEmulator(fn,'127.0.0.1',5001);
+ return {uid:auth.currentUser.uid,fs,call:async(n,d)=>(await httpsCallable(fn,n)(d)).data};}
+
+const wait=async fn=>{const end=Date.now()+30000;while(Date.now()<end){if(await fn())return;await new Promise(r=>setTimeout(r,200));}assert.fail('timed out waiting for realtime event')};
+const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+(async()=>{
+ const [a,b,c,out,bad]=await Promise.all([client(),client(),client(),client(),client(true)]);
+ const g=(await a.call('createCareGroup',{name:'그룹장',groupName:'요청 테스트',pets:[{id:'pet',name:'모카'}],tasks:[{id:'todo',title:'산책',time:'',petId:'pet',note:''}]})).groupId;
+ const invite=await a.call('manageGroupInvite',{groupId:g,action:'issue',operationId:randomUUID()});
+ for(const member of [b,c])await member.call('joinCareGroup',{groupId:g,code:invite.code,name:'가족',operationId:randomUUID()});
+ const todo=(await db.collection(`groups/${g}/todos`).get()).docs[0],tid=todo.id;
+ const request=(extra={})=>({groupId:g,requestId:randomUUID(),toUserId:b.uid,content:'산책 부탁해요',day,todoId:null,...extra});
+ const send=(actor,d)=>actor.call('sendCareRequest',d);
+ const respond=(actor,d,decision='accept')=>actor.call('respondCareRequest',{groupId:g,requestId:d.requestId,decision});
+ const ref=d=>db.doc(`groups/${g}/requests/${d.requestId}`);
+ const notices=(actor,type,rid)=>db.collection(`users/${actor.uid}/notifications`).where('type','==',type).where('ref_id','==',rid).get();
+ const first=request();
+ await denied(send(out,first),'functions/permission-denied','outsider cannot send');
+ await denied(send(bad,first),'functions/unauthenticated','unverified cannot send');
+ await denied(send(a,{...first,toUserId:a.uid}),'functions/invalid-argument','self request blocked');
+ await denied(send(a,{...first,toUserId:out.uid}),'functions/failed-precondition','outside recipient blocked');
+ for(const patch of [{day:'2026-02-30'},{day:'2000-01-01'},{content:''},{todoId:'missing'}])
+  await assert.rejects(send(a,{...first,...patch}));ok('invalid dates, blank content and deleted Todo blocked');
+ await denied(setDoc(doc(a.fs,ref(first).path),{status:'pending'}),'permission-denied','direct request injection blocked');
+ await Promise.all([send(a,first),send(a,first)]);
+ assert.equal((await notices(b,'care_request',first.requestId)).size,1);assert.equal((await ref(first).get()).get('status'),'pending');ok('double send creates one request and one notification atomically');
+ await denied(send(a,{...first,content:'different'}),'functions/already-exists','request ID content cannot be changed');
+ const note=(await notices(b,'care_request',first.requestId)).docs[0];
+ await updateDoc(doc(b.fs,note.ref.path),{is_read:true});await send(a,first);
+ assert.equal((await note.ref.get()).get('is_read'),true);ok('read notification remains read on send retry');
+ await denied(getDoc(doc(a.fs,note.ref.path)),'permission-denied','private inbox cannot be read by sender');
+ await denied(updateDoc(doc(b.fs,note.ref.path),{body:'forged'}),'permission-denied','client cannot forge notification body');
+ await denied(respond(a,first),'functions/permission-denied','leader cannot answer for recipient');
+ await denied(respond(c,first),'functions/permission-denied','other member cannot answer');
+ await Promise.all([respond(b,first),respond(b,first)]);
+ const accepted=(await ref(first).get()).data();assert.equal(accepted.status,'accepted');assert.ok(accepted.responded_at);assert.equal((await notices(a,'care_result',first.requestId)).size,1);
+ assert.equal((await db.collection(`groups/${g}/todoLogs`).get()).size,0);ok('accept is retry-safe and never completes Todo');
+ await denied(respond(b,first,'reject'),'functions/failed-precondition','accepted request cannot be reversed');
+ const race=request();await send(a,race);const results=await Promise.allSettled([respond(b,race),respond(b,race,'reject')]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal((await notices(a,'care_result',race.requestId)).size,1);ok('accept/reject race has one result notification');
+ const linked=request({todoId:tid}),competing=request({todoId:tid,toUserId:c.uid});
+ const sent=await Promise.allSettled([send(a,linked),send(a,competing)]);assert.equal(sent.filter(x=>x.status==='fulfilled').length,1);ok('one active request per Todo/date across different recipients');
+ const winner=(await ref(linked).get()).exists?linked:competing,recipient=winner.toUserId===b.uid?b:c;
+ await respond(recipient,winner,'reject');const replacement=request({todoId:tid});await send(a,replacement);ok('rejection releases occurrence for a new request');
+ const log=db.doc(`groups/${g}/todoLogs/${tid}_${day}`);await log.set({id:log.id,todo_id:tid,occurrence_day:day,done_by:c.uid,done_at:Timestamp.now()});
+ await wait(async()=>(await ref(replacement).get()).get('status')==='unavailable');
+ assert.match((await ref(replacement).get()).get('resolution'),/완료/);assert.equal((await notices(a,'care_result',replacement.requestId)).size,1);ok('completion invalidates pending request and notifies once');
+ await denied(send(a,request({todoId:tid})),'functions/failed-precondition','completed occurrence cannot be requested');
+ await log.delete();
+ const before=await todo.ref.get();await updateDoc(doc(a.fs,todo.ref.path),{title:'저녁 산책',updated_by:a.uid});
+ await wait(async()=>(await notices(b,'todo_changed',tid)).size===1);
+ assert.equal((await notices(a,'todo_changed',tid)).size,0);ok('direct Todo change notifies other members only');
+ const after=await todo.ref.get();const {onCareTodoWritten}=require('../care-requests');
+ const event={id:'repeat-event',params:{gid:g,tid},time:new Date().toISOString(),data:{before,after}};
+ await onCareTodoWritten.run(event);const eventNotes=await notices(b,'todo_changed',tid);
+ const latest=eventNotes.docs.find(x=>x.get('is_read')===false); // Mark all read, then redeliver same event.
+ for(const n of eventNotes.docs)await n.ref.update({is_read:true});
+ await onCareTodoWritten.run(event);assert.equal((await notices(b,'todo_changed',tid)).size,eventNotes.size);assert.ok((await notices(b,'todo_changed',tid)).docs.every(x=>x.get('is_read')));ok('replayed trigger does not duplicate or reset read state');
+ const fields=x=>({title:x.title,due_at:x.due_at,dog_id:x.dog_id,note:x.note,repeat_rule:x.repeat_rule});
+ const base=fields((await todo.ref.get()).data()),proposal={groupId:g,requestId:randomUUID(),todoId:tid,base,payload:{...base,title:'제안 산책'},reason:''};
+ await b.call('proposeTodoChange',proposal);assert.equal((await notices(a,'change_request',proposal.requestId)).size,1);
+ const countB=(await notices(b,'todo_changed',tid)).size,countC=(await notices(c,'todo_changed',tid)).size;
+ await a.call('resolveTodoChange',{...proposal,decision:'approve'});
+ await wait(async()=>(await notices(c,'todo_changed',tid)).size>countC);
+ assert.equal((await notices(b,'change_result',proposal.requestId)).size,1);assert.equal((await notices(b,'todo_changed',tid)).size,countB);ok('approval sends proposer one result and other family one Todo notice');
+ const pendingBase=fields((await todo.ref.get()).data()),pending={...proposal,requestId:randomUUID(),base:pendingBase,payload:{...pendingBase,title:'위임 후 검토'}};
+ await b.call('proposeTodoChange',pending);
+ await a.call('changeGroupMembership',{groupId:g,action:'transfer',targetUid:c.uid,closeIfLast:false,operationId:randomUUID()});
+ await wait(async()=>(await notices(c,'change_request',pending.requestId)).size===1);ok('new leader receives pending proposal on transfer');
+
+ const raceTodo=db.doc(`groups/${g}/todos/race-todo`);await raceTodo.set({...after.data(),id:'race-todo',title:'동시 완료 테스트'});
+ const acceptedSlot=request({todoId:'race-todo'});await send(a,acceptedSlot);await respond(b,acceptedSlot);
+ await denied(send(a,request({todoId:'race-todo',toUserId:c.uid})),'functions/already-exists','accepted request also holds occurrence slot');
+ const raceLog=db.doc(`groups/${g}/todoLogs/race-todo_${day}`);
+ await raceTodo.delete();await wait(async()=>(await raceTodo.get()).exists===false);
+ await raceTodo.set({...after.data(),id:'race-todo',title:'새 일정'});
+ // Use another ID: accepted slots intentionally remain reserved for the same occurrence.
+ const concurrentTodo=db.doc(`groups/${g}/todos/concurrent-todo`);await concurrentTodo.set({...after.data(),id:'concurrent-todo',title:'완료 응답 경쟁'});
+ const competingCompletion=request({todoId:'concurrent-todo'});await send(a,competingCompletion);
+ const completion=db.doc(`groups/${g}/todoLogs/concurrent-todo_${day}`);
+ await Promise.all([respond(b,competingCompletion),completion.set({id:completion.id,todo_id:'concurrent-todo',occurrence_day:day,done_by:c.uid,done_at:Timestamp.now()})]);
+ const final=(await ref(competingCompletion).get()).data();assert.ok(['accepted','unavailable'].includes(final.status));
+ assert.equal((await completion.get()).get('done_by'),c.uid);assert.equal((await notices(a,'care_result',competingCompletion.requestId)).size,1);ok('completion racing response preserves actual completer and a single response result');
+ const deleted=request({todoId:tid});await send(a,deleted);await todo.ref.delete();
+ await wait(async()=>(await ref(deleted).get()).get('status')==='unavailable');ok('deleted Todo invalidates pending request');
+ const departing=request();await send(a,departing);
+ await b.call('changeGroupMembership',{groupId:g,action:'leave',targetUid:null,closeIfLast:false,operationId:randomUUID()});
+ await wait(async()=>(await ref(departing).get()).get('status')==='unavailable');
+ await denied(getDoc(doc(b.fs,ref(departing).path)),'permission-denied','departed member cannot access old request');ok('departure invalidates pending requests');
+ console.log(`Passed ${count} care/inbox integration assertions.`);
+})().then(async()=>{await Promise.all(apps.map(deleteApp));process.exit(0)}).catch(e=>{console.error(e);process.exit(1)});
