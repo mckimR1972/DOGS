@@ -122,7 +122,10 @@ class MainActivity : ComponentActivity() {
         authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         credentialManager = CredentialManager.create(applicationContext)
         enableEdgeToEdge()
-        val needsLanguage = !AppLanguage.hasSelection(this)
+        // The demo never uses the account, so it always starts like a fresh install.
+        val demoLaunch = BuildConfig.DEBUG && intent.getBooleanExtra("preview", false)
+        val signedIn = !demoLaunch && (authViewModel.state.user != null || authViewModel.state.pendingEmail != null)
+        val needsLanguage = AppLanguage.needsPrompt(this, signedIn)
         setContent {
             DOGSTheme {
                 if (needsLanguage) {
