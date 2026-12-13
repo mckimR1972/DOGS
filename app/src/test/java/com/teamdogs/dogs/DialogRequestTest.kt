@@ -10,8 +10,8 @@ class DialogRequestTest {
         var closed = 0
         val first = request.start { closed++ }
         assertTrue(request.saving); assertNull(request.error)
-        first("저장하지 못했어요.")
-        assertFalse(request.saving); assertEquals("저장하지 못했어요.", request.error); assertEquals(0, closed)
+        first(LocalizedMessage("저장하지 못했어요.", "Could not save."))
+        assertFalse(request.saving); assertEquals("저장하지 못했어요.", request.error?.korean); assertEquals(0, closed)
         val retry = request.start { closed++ }
         assertTrue(request.saving); assertNull(request.error)
         retry(null)
@@ -23,7 +23,7 @@ class DialogRequestTest {
         var closed = 0
         val late = request.start { closed++ }
         request.reset() // closed while the request was out
-        late("늦게 도착한 실패")
+        late(LocalizedMessage("늦게 도착한 실패", "Late failure"))
         assertNull(request.error); assertFalse(request.saving)
         val stale = request.start { closed++ }
         request.reset() // reopened

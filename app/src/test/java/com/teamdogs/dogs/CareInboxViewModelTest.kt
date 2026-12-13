@@ -63,8 +63,21 @@ class CareInboxViewModelTest {
   assertTrue(req.copy(occurrence_day="2026-11-28").unavailableReason(group())!!.contains("지난"))
  }
  @Test fun networkRequestErrorDoesNotMentionGroupInvitation(){
-  assertFalse(careActionError(IllegalStateException("offline")).contains("초대"))
-  assertTrue(careActionError(IllegalStateException("offline")).contains("인터넷"))
+  assertFalse(careActionError(IllegalStateException("offline")).korean.contains("초대"))
+  assertTrue(careActionError(IllegalStateException("offline")).korean.contains("인터넷"))
+ }
+ @Test fun storedErrorFollowsTheLanguageChosenAfterItWasCreated(){
+  // A view model outlives activity.recreate(), so the stored message must still hold both languages.
+  val message=careActionError(IllegalStateException("offline"))
+  assertEquals("요청을 처리하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",message.text(useEnglish=false))
+  assertEquals("Could not process the request. Check your connection and try again.",message.text(useEnglish=true))
+ }
+ @Test fun serverTextKeepsKoreanAndItsTranslation(){
+  val known=serverMessage("요청을 찾을 수 없어요.")
+  assertEquals("요청을 찾을 수 없어요.",known.text(useEnglish=false))
+  assertEquals("Request not found.",known.text(useEnglish=true))
+  // Unknown server text is shown as sent in both languages rather than dropped.
+  assertEquals(LocalizedMessage("새 문구","새 문구"),serverMessage("새 문구"))
  }
 
 }

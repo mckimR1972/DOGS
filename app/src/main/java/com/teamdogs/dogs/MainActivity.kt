@@ -122,7 +122,10 @@ class MainActivity : ComponentActivity() {
         authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]
         credentialManager = CredentialManager.create(applicationContext)
         enableEdgeToEdge()
-        val needsLanguage = !AppLanguage.hasSelection(this)
+        // The demo never uses the account, so it always starts like a fresh install.
+        val demoLaunch = BuildConfig.DEBUG && intent.getBooleanExtra("preview", false)
+        val signedIn = !demoLaunch && (authViewModel.state.user != null || authViewModel.state.pendingEmail != null)
+        val needsLanguage = AppLanguage.needsPrompt(this, signedIn)
         setContent {
             DOGSTheme {
                 if (needsLanguage) {
@@ -185,7 +188,13 @@ class MainActivity : ComponentActivity() {
                     authViewModel.finishAction(LocalizedMessage("지원하지 않는 로그인 응답입니다. 다시 시도해 주세요.", "Unsupported sign-in response. Try again."))
                 }
             } catch (_: GetCredentialCancellationException) {
-                authViewModel.finishAction(LocalizedMessage("로그인을 취소했어요. 준비되면 다시 눌러 주세요.", "Sign-in canceled. Try again when ready."))
+                // Google reports an app whose signing SHA-1 is not registered as a cancellation too.
+                authViewModel.finishAction(
+                    if (BuildConfig.DEBUG) LocalizedMessage(
+                        "로그인이 취소됐어요. 다시 눌러 주세요.\n(개발용) 직접 취소하지 않았다면 Firebase에 이 PC의 SHA-1이 등록돼 있는지 확인해 주세요.",
+                        "Sign-in was canceled. Try again.\n(Dev) If you didn't cancel, check that this PC's SHA-1 is registered in Firebase.",
+                    ) else LocalizedMessage("로그인이 취소됐어요. 준비되면 다시 눌러 주세요.", "Sign-in was canceled. Try again when ready."),
+                )
             } catch (_: NoCredentialException) {
                 authViewModel.finishAction(LocalizedMessage("기기에 Google 계정을 추가한 뒤 다시 시도해 주세요.", "Add a Google account to this device and try again."))
             } catch (_: GoogleIdTokenParsingException) {

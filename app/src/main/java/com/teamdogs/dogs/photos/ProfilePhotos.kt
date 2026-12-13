@@ -1,5 +1,6 @@
 package com.teamdogs.dogs.photos
 
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.localized
 import android.content.Context
 import android.net.Uri
@@ -41,7 +42,7 @@ class FirebaseProfilePhotoRepository(
     override suspend fun upload(uri: Uri, dogId: String?) {
         val image = File(importLocalPhoto(context, uri, "profile_$uid"))
         try {
-            if (image.length() !in 1..5L * 1024 * 1024) throw UserFacingException(localized("사진 용량이 너무 커요. 다른 사진을 선택해 주세요.", "Photo too large. Choose a different photo."))
+            if (image.length() !in 1..5L * 1024 * 1024) throw UserFacingException(LocalizedMessage("사진 용량이 너무 커요. 다른 사진을 선택해 주세요.", "Photo too large. Choose a different photo."))
             val uploadId = UUID.randomUUID().toString()
             val task = storage.reference.child("groups/$groupId/profileUploads/$uid/$uploadId.jpg")
                 .putFile(Uri.fromFile(image), StorageMetadata.Builder().setContentType("image/jpeg").build())

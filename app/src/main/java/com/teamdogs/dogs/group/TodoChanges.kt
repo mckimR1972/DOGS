@@ -2,6 +2,7 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.localized
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -50,7 +51,7 @@ class FirebaseTodoChangeRepository(private val functions: FirebaseFunctions = Fi
         return (result.data as? Map<*, *>)?.get("status") as? String ?: error(localized("응답을 확인하지 못했어요.", "Could not confirm the response."))
     }
 }
-data class TodoChangeState(val busy: Boolean=false, val error: String?=null, val message: String?=null)
+data class TodoChangeState(val busy: Boolean=false, val error: LocalizedMessage?=null, val message: LocalizedMessage?=null)
 class TodoChangeViewModel(private val repository: TodoChangeRepository): ViewModel() {
     private val mutable=MutableStateFlow(TodoChangeState())
     val state=mutable.asStateFlow()
@@ -60,30 +61,30 @@ class TodoChangeViewModel(private val repository: TodoChangeRepository): ViewMod
         if(mutable.value.busy)return
         val current=snapshot.todos.find{it.id==original.id}
         val error=when {
-            snapshot.user.id==snapshot.group.leader_id || snapshot.members.none{it.user_id==snapshot.user.id} -> localized("멤버만 변경을 제안할 수 있어요. 그룹장은 직접 수정해 주세요.", "Members can suggest changes. Owners can edit directly.")
-            original.group_id!=snapshot.group.id || edited.id!=original.id || edited.group_id!=original.group_id || current?.changeFields()!=original.changeFields() -> localized("일정이 변경됐어요. 닫고 최신 일정으로 다시 제안해 주세요.", "The schedule changed. Close this window and use the latest schedule.")
-            !validTodoInput(edited) || reason.length>500 || (edited.dog_id!=null && snapshot.dogs.none{it.id==edited.dog_id}) -> localized("제안 내용을 확인해 주세요.", "Review your suggestion.")
-            original.changeFields()==edited.changeFields() -> localized("변경할 내용을 입력해 주세요.", "Enter a change.")
+            snapshot.user.id==snapshot.group.leader_id || snapshot.members.none{it.user_id==snapshot.user.id} -> LocalizedMessage("멤버만 변경을 제안할 수 있어요. 그룹장은 직접 수정해 주세요.", "Members can suggest changes. Owners can edit directly.")
+            original.group_id!=snapshot.group.id || edited.id!=original.id || edited.group_id!=original.group_id || current?.changeFields()!=original.changeFields() -> LocalizedMessage("일정이 변경됐어요. 닫고 최신 일정으로 다시 제안해 주세요.", "The schedule changed. Close this window and use the latest schedule.")
+            !validTodoInput(edited) || reason.length>500 || (edited.dog_id!=null && snapshot.dogs.none{it.id==edited.dog_id}) -> LocalizedMessage("제안 내용을 확인해 주세요.", "Review your suggestion.")
+            original.changeFields()==edited.changeFields() -> LocalizedMessage("변경할 내용을 입력해 주세요.", "Enter a change.")
             else -> null
         }
         if(error!=null){mutable.value=TodoChangeState(error=error);return}
         var input=ChangeSubmission(snapshot.group.id,"",original.id,original.changeFields(),edited.changeFields(),reason.trim())
         input=input.copy(requestId=last?.takeIf{it.copy(requestId="")==input}?.requestId ?: UUID.randomUUID().toString())
         last=input
-        run(onSuccess){repository.propose(input);localized("제안을 보냈어요. 그룹장 승인 후 일정에 반영돼요.", "Suggestion sent. The owner needs to approve it first.")}
+        run(onSuccess){repository.propose(input);LocalizedMessage("제안을 보냈어요. 그룹장 승인 후 일정에 반영돼요.", "Suggestion sent. The owner needs to approve it first.")}
     }
     fun resolve(snapshot: GroupSnapshot, request: ChangeRequest, approve: Boolean, onSuccess:()->Unit) {
         if(mutable.value.busy)return
         if(snapshot.group.leader_id!=snapshot.user.id || snapshot.changes.none{it.id==request.id && it.status=="pending"}) {
-            mutable.value=TodoChangeState(error=localized("현재 그룹장만 대기 중인 제안을 처리할 수 있어요.", "Only the current owner can review pending changes."));return
+            mutable.value=TodoChangeState(error=LocalizedMessage("현재 그룹장만 대기 중인 제안을 처리할 수 있어요.", "Only the current owner can review pending changes."));return
         }
         run(onSuccess){when(repository.resolve(snapshot.group.id,request,approve)) {
-            "approved" -> localized("승인했어요. 일정에 반영됐어요.", "Approved. Schedule updated.")
-            "rejected" -> localized("거절했어요. 일정은 유지돼요.", "Declined. Schedule unchanged.")
-            else -> localized("일정이나 그룹 정보가 변경되어 적용하지 않았어요. 처리 결과를 확인해 주세요.", "The schedule or group changed. Check the result.")
+            "approved" -> LocalizedMessage("승인했어요. 일정에 반영됐어요.", "Approved. Schedule updated.")
+            "rejected" -> LocalizedMessage("거절했어요. 일정은 유지돼요.", "Declined. Schedule unchanged.")
+            else -> LocalizedMessage("일정이나 그룹 정보가 변경되어 적용하지 않았어요. 처리 결과를 확인해 주세요.", "The schedule or group changed. Check the result.")
         }}
     }
-    private fun run(onSuccess:()->Unit, action:suspend()->String) {
+    private fun run(onSuccess:()->Unit, action:suspend()->LocalizedMessage) {
         mutable.value=TodoChangeState(busy=true)
         viewModelScope.launch {
             try {mutable.value=TodoChangeState(message=action());onSuccess()}
@@ -92,7 +93,7 @@ class TodoChangeViewModel(private val repository: TodoChangeRepository): ViewMod
                 FirebaseFunctionsException.Code.PERMISSION_DENIED,FirebaseFunctionsException.Code.FAILED_PRECONDITION,
                 FirebaseFunctionsException.Code.INVALID_ARGUMENT,FirebaseFunctionsException.Code.NOT_FOUND,
                 FirebaseFunctionsException.Code.ALREADY_EXISTS,FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED))
-                e.message?.let(::systemMessage) ?: localized("요청을 다시 확인해 주세요.", "Check the request again.") else localized("처리를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.", "Could not confirm the result. Check your connection and try again."))}
+                e.message?.let(::serverMessage) ?: LocalizedMessage("요청을 다시 확인해 주세요.", "Check the request again.") else LocalizedMessage("처리를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.", "Could not confirm the result. Check your connection and try again."))}
         }
     }
 }
@@ -104,8 +105,8 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
     AlertDialog(onDismissRequest={if(!ui.busy)onDismiss()},containerColor=MaterialTheme.colorScheme.background,
         title={Text(if(leader)stringResource(R.string.dogs_review_changes) else stringResource(R.string.dogs_my_suggestions))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ui.message?.let{Text(it,color=MaterialTheme.colorScheme.primary)}
-                ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                ui.message?.let{Text(it.text(),color=MaterialTheme.colorScheme.primary)}
+                ui.error?.let{Text(it.text(),color=MaterialTheme.colorScheme.error)}
                 if(requests.isEmpty())Text(stringResource(R.string.dogs_no_suggestions_yet))
                 requests.forEach{request->
                     ListDivider()
@@ -141,7 +142,7 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
                 if(request.resolution.isNotBlank())Text(systemMessage(request.resolution),color=MaterialTheme.colorScheme.error)
                 request.resolved_by?.let{Text(stringResource(R.string.dogs_reviewed_by, snapshot.memberName(it)),style=MaterialTheme.typography.bodySmall)}
                 if(request.status=="pending")Text(stringResource(R.string.dogs_the_schedule_stays_the_same_until_approval),style=MaterialTheme.typography.bodySmall)
-                ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                ui.error?.let{Text(it.text(),color=MaterialTheme.colorScheme.error)}
                 if(ui.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },confirmButton={if(leader && request.status=="pending")PrimaryButton(stringResource(R.string.dogs_approve),{decision=true},enabled=!ui.busy && canRespond)
@@ -153,7 +154,7 @@ internal fun ChangeRequest.statusLabel()=when(status){"pending"->localized("검�
     decision?.takeIf{request.status=="pending"}?.let{approve->
         AlertDialog(onDismissRequest={if(!ui.busy)decision=null},containerColor=MaterialTheme.colorScheme.background,
             title={Text(if(approve)stringResource(R.string.dogs_approve_this_change) else stringResource(R.string.dogs_decline_this_change))},
-            text={Column{Text(if(approve)stringResource(R.string.dogs_this_updates_the_schedule_unless_someone_has) else stringResource(R.string.dogs_the_schedule_stays_the_same_the_sender));ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
+            text={Column{Text(if(approve)stringResource(R.string.dogs_this_updates_the_schedule_unless_someone_has) else stringResource(R.string.dogs_the_schedule_stays_the_same_the_sender));ui.error?.let{Text(it.text(),color=MaterialTheme.colorScheme.error)}}},
             confirmButton={TextButton(onClick={onResolve(approve)},enabled=!ui.busy && canRespond,modifier=Modifier.testTag("confirm-change")){Text(if(ui.busy)stringResource(R.string.dogs_processing) else stringResource(R.string.dogs_confirm))}},
             dismissButton={TextButton(onClick={decision=null},enabled=!ui.busy){Text(stringResource(R.string.dogs_cancel))}})
     }

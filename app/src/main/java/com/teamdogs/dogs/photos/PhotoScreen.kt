@@ -76,7 +76,7 @@ import java.io.File
     if(ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=DogsTheme.colors.divider)
     ui.error?.let { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         Icon(DogsIcons.Info,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.error)
-        Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) } }
+        Text(it.text(),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) } }
     ui.draft?.let { draft->
         FeatureCard {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {

@@ -2,6 +2,7 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.localized
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -35,7 +36,7 @@ fun validTodoInput(todo: Todo): Boolean {
         ((r.frequency == "daily" && r.weekdays.isEmpty()) || (r.frequency == "weekly" && r.weekdays.isNotEmpty()))
 }
 data class TodoEditorTarget(val todo: Todo, val isNew: Boolean)
-data class TodoEditorState(val saving: Boolean = false, val error: String? = null)
+data class TodoEditorState(val saving: Boolean = false, val error: LocalizedMessage? = null)
 
 class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() {
     private val mutable = MutableStateFlow(TodoEditorState())
@@ -46,17 +47,17 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
     fun save(snapshot: GroupSnapshot, todo: Todo, isNew: Boolean, onSuccess: () -> Unit) {
         if (mutable.value.saving) return
         val old = snapshot.todos.find { it.id == todo.id }
-        if (!allowed(snapshot, todo)) { mutable.value = TodoEditorState(error = localized("그룹장만 일정을 변경할 수 있어요.", "Only the owner can change schedules.")); return }
+        if (!allowed(snapshot, todo)) { mutable.value = TodoEditorState(error = LocalizedMessage("그룹장만 일정을 변경할 수 있어요.", "Only the owner can change schedules.")); return }
         if (!validTodoInput(todo) || (todo.dog_id != null && snapshot.dogs.none { it.id == todo.dog_id }) ||
             (if (isNew) todo.created_by != snapshot.user.id || old != null else old == null || old.created_by != todo.created_by)) {
-            mutable.value = TodoEditorState(error = localized("일정 정보를 다시 확인해 주세요.", "Check the schedule details.")); return
+            mutable.value = TodoEditorState(error = LocalizedMessage("일정 정보를 다시 확인해 주세요.", "Check the schedule details.")); return
         }
         mutate(onSuccess) { if (isNew) repository.saveTodo(todo) else repository.updateTodo(todo) }
     }
     fun delete(snapshot: GroupSnapshot, todo: Todo, onSuccess: () -> Unit) {
         if (mutable.value.saving) return
         if (!allowed(snapshot, todo) || snapshot.todos.none { it.id == todo.id }) {
-            mutable.value = TodoEditorState(error = localized("그룹장만 현재 그룹의 일정을 삭제할 수 있어요.", "Only the owner can delete schedules.")); return
+            mutable.value = TodoEditorState(error = LocalizedMessage("그룹장만 현재 그룹의 일정을 삭제할 수 있어요.", "Only the owner can delete schedules.")); return
         }
         mutate(onSuccess) { repository.deleteTodo(todo.group_id, todo.id) }
     }
@@ -71,9 +72,9 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 val message = when ((e as? FirebaseFirestoreException)?.code) {
-                    FirebaseFirestoreException.Code.NOT_FOUND -> localized("이미 삭제된 일정이에요. 닫은 뒤 새로고침해 주세요.", "Schedule deleted. Close and refresh.")
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> localized("그룹장 권한이 변경됐어요. 닫은 뒤 새로고침해 주세요.", "Ownership changed. Close and refresh.")
-                    else -> localized("저장하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.", "Could not save. Check your connection and try again.")
+                    FirebaseFirestoreException.Code.NOT_FOUND -> LocalizedMessage("이미 삭제된 일정이에요. 닫은 뒤 새로고침해 주세요.", "Schedule deleted. Close and refresh.")
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> LocalizedMessage("그룹장 권한이 변경됐어요. 닫은 뒤 새로고침해 주세요.", "Ownership changed. Close and refresh.")
+                    else -> LocalizedMessage("저장하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.", "Could not save. Check your connection and try again.")
                 }
                 mutable.value = TodoEditorState(error = message)
             }
@@ -147,7 +148,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
                 Text(if (proposal) stringResource(R.string.dogs_the_current_schedule_stays_in_place_until)
                     else if (isNew) stringResource(R.string.dogs_repeats_on_selected_days_use_the_care)
                     else stringResource(R.string.dogs_changes_start_today_past_care_logs_stay), style = MaterialTheme.typography.bodySmall)
-                (error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("todo-error")) }
+                (error ?: ui.error?.text())?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("todo-error")) }
                 if (ui.saving) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stringResource(R.string.dogs_saving_to_server), style = MaterialTheme.typography.bodySmall) }
                 if (!isNew && !proposal) TextLink(stringResource(R.string.dogs_delete_recurring_schedule), { confirmDelete = true }, enabled = !ui.saving, color = MaterialTheme.colorScheme.error)
             }
@@ -166,7 +167,7 @@ class TodoEditorViewModel(private val repository: TodoRepository) : ViewModel() 
         containerColor = MaterialTheme.colorScheme.background, title = { Text(stringResource(R.string.dogs_delete_schedule)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.dogs_delete_recurring_task_confirmation, todo.title))
-            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            ui.error?.let { Text(it.text(), color = MaterialTheme.colorScheme.error) }
             if (ui.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         } }, confirmButton = { TextButton(onClick = onDelete, enabled = !ui.saving) { Text(stringResource(R.string.dogs_confirm_schedule_deletion)) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }, enabled = !ui.saving, modifier = Modifier.testTag("cancel-todo-delete")) { Text(stringResource(R.string.dogs_cancel)) } })

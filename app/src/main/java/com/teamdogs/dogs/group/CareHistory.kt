@@ -2,7 +2,7 @@ package com.teamdogs.dogs.group
 
 import androidx.compose.ui.res.stringResource
 import com.teamdogs.dogs.R
-import com.teamdogs.dogs.localized
+import com.teamdogs.dogs.LocalizedMessage
 import com.teamdogs.dogs.AppLanguage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +32,7 @@ import java.util.Date
 import java.util.UUID
 
 data class CareHistoryState(val day:String, val items:List<CareHistoryItem> = emptyList(), val loading:Boolean=false,
-    val saving:Boolean=false, val error:String?=null, val syncing:Boolean=true)
+    val saving:Boolean=false, val error:LocalizedMessage?=null, val syncing:Boolean=true)
 class CareHistoryViewModel(private val repository:CareHistoryRepository, private val group:Group) : ViewModel() {
     private val mutable=MutableStateFlow(CareHistoryState(group.today()))
     val state=mutable.asStateFlow()
@@ -52,11 +52,11 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
         readJob=viewModelScope.launch {
             repository.observeCareHistory(group.id,day,group.timezone).retryWhen { e, attempt ->
                 if(e is CancellationException)throw e
-                mutable.value=mutable.value.copy(items=emptyList(),loading=false,syncing=true,error=localized("돌봄 기록 연결을 다시 시도하고 있어요.", "Reconnecting to care history…"))
+                mutable.value=mutable.value.copy(items=emptyList(),loading=false,syncing=true,error=LocalizedMessage("돌봄 기록 연결을 다시 시도하고 있어요.", "Reconnecting to care history…"))
                 delay(minOf(1_000L*(attempt+1),10_000L));true
             }.collect { result ->
                 mutable.value=mutable.value.copy(items=result.value,loading=false,syncing=result.fromCache,
-                    error=if(result.fromCache)localized("연결 확인 중이에요. 최근 저장된 기록이에요.", "Checking connection. Showing saved records.") else null)
+                    error=if(result.fromCache)LocalizedMessage("연결 확인 중이에요. 최근 저장된 기록이에요.", "Checking connection. Showing saved records.") else null)
             }
         }
     }
@@ -79,7 +79,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
             catch(_:Exception){writeError()}
         }
     }
-    private fun writeError(){mutable.value=mutable.value.copy(saving=false,error=localized("저장을 확인하지 못했어요. 권한과 연결을 확인한 뒤 다시 시도해 주세요.", "Could not confirm the save. Check permissions and your connection, then try again."))}
+    private fun writeError(){mutable.value=mutable.value.copy(saving=false,error=LocalizedMessage("저장을 확인하지 못했어요. 권한과 연결을 확인한 뒤 다시 시도해 주세요.", "Could not confirm the save. Check permissions and your connection, then try again."))}
 }
 @Composable fun CareHistorySection(account:SignedInUser,snapshot:GroupSnapshot,petId:String,compact:Boolean,onChanged:()->Unit) {
     val store=remember(account.uid,snapshot.group.id,compact){ViewModelStore()}
@@ -116,7 +116,7 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
     if(ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=DogsTheme.colors.divider)
     ui.error?.let{Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
         Icon(DogsIcons.Info,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.error)
-        Text(it,Modifier.weight(1f),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        Text(it.text(),Modifier.weight(1f),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         TextLink(stringResource(R.string.dogs_reload),model::refresh)}}
     if(!ui.loading && items.isEmpty())Text(if(compact)stringResource(R.string.dogs_no_care_completed_yet) else stringResource(R.string.dogs_no_care_recorded_on_this_day),
         style=MaterialTheme.typography.bodyMedium,color=DogsTheme.colors.textTertiary)
@@ -140,11 +140,11 @@ class CareHistoryViewModel(private val repository:CareHistoryRepository, private
             }
         }
     }}
-    if(adding) CareRecordDialog(snapshot,account.uid,petId,ui.saving,ui.error,onDismiss={adding=false},onSave={record->
+    if(adding) CareRecordDialog(snapshot,account.uid,petId,ui.saving,ui.error?.text(),onDismiss={adding=false},onSave={record->
         model.save(record){adding=false;onChanged()}
     })
     remove?.let{item->AlertDialog(onDismissRequest={if(!ui.saving)remove=null},title={Text(if(item.todoId==null)stringResource(R.string.dogs_delete_this_entry) else stringResource(R.string.dogs_undo_completion))},
-        text={Column{Text(stringResource(R.string.dogs_care_log_remove_entry_confirmation, item.title));ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
+        text={Column{Text(stringResource(R.string.dogs_care_log_remove_entry_confirmation, item.title));ui.error?.let{Text(it.text(),color=MaterialTheme.colorScheme.error)}}},
         confirmButton={TextButton(onClick={model.remove(item){remove=null;onChanged()}},enabled=!ui.saving && !ui.syncing,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(stringResource(R.string.dogs_confirm))}},
         dismissButton={TextButton(onClick={remove=null},enabled=!ui.saving && !ui.syncing){Text(stringResource(R.string.dogs_cancel))}})}
     if(chooseDay){var day by remember{mutableStateOf(ui.day)};var invalid by remember{mutableStateOf(false)}

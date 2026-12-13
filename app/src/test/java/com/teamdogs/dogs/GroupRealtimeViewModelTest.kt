@@ -38,12 +38,13 @@ class GroupRealtimeViewModelTest {
         val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
         repo.events.emit(GroupUpdate(withDogs("d")));runCurrent()
         val results=mutableListOf<String?>()
-        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        vm.saveDog(Dog(id="d")){results+=it?.korean};runCurrent()
         assertEquals(listOf<String?>(null),results);assertNull(vm.state.value.error)
-        repo.dogError=UserFacingException("이름을 다시 확인해 주세요.")
-        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        repo.dogError=UserFacingException(LocalizedMessage("이름을 다시 확인해 주세요.","Check the name."))
+        vm.saveDog(Dog(id="d")){results+=it?.korean};runCurrent()
         assertEquals(listOf(null,"이름을 다시 확인해 주세요."),results)
-        assertEquals("이름을 다시 확인해 주세요.",vm.state.value.error);assertFalse(vm.state.value.busy)
+        assertEquals("이름을 다시 확인해 주세요.",vm.state.value.error?.korean)
+        assertEquals("Check the name.",vm.state.value.error?.text(useEnglish=true));assertFalse(vm.state.value.busy)
         // The next live snapshot clears the screen-wide error; the sentence already handed to the dialog is what stays.
         repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
         assertNull(vm.state.value.error);assertEquals(2,results.size)
@@ -53,7 +54,7 @@ class GroupRealtimeViewModelTest {
         val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
         repo.events.emit(GroupUpdate(withDogs("d"),fromCache=true));runCurrent()
         val results=mutableListOf<String?>()
-        vm.saveDog(Dog(id="d")){results+=it};runCurrent()
+        vm.saveDog(Dog(id="d")){results+=it?.korean};runCurrent()
         assertEquals(0,repo.dogCalls);assertEquals(1,results.size);assertNotNull(results.single())
         vm.stop();runCurrent()
     }
@@ -61,10 +62,10 @@ class GroupRealtimeViewModelTest {
         val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
         repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
         val results=mutableListOf<String?>()
-        repo.dogError=UserFacingException("삭제하지 못했어요.")
+        repo.dogError=UserFacingException(LocalizedMessage("삭제하지 못했어요.","Could not remove."))
         // The server's list without the dog arrives while the call is still out; the error answer comes after it.
         repo.whileDeleting={repo.events.emit(GroupUpdate(withDogs("e")));delay(10)}
-        vm.deleteDog("g","d"){results+=it};advanceTimeBy(11);runCurrent()
+        vm.deleteDog("g","d"){results+=it?.korean};advanceTimeBy(11);runCurrent()
         assertEquals(listOf<String?>(null),results);assertNull(vm.state.value.error);assertFalse(vm.state.value.busy)
         vm.stop();runCurrent()
     }
@@ -72,15 +73,15 @@ class GroupRealtimeViewModelTest {
         val repo=Fake();val vm=GroupViewModel(repo);vm.start();runCurrent()
         repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
         val results=mutableListOf<String?>()
-        repo.dogError=UserFacingException("삭제하지 못했어요.")
-        vm.deleteDog("g","d"){results+=it};runCurrent()
+        repo.dogError=UserFacingException(LocalizedMessage("삭제하지 못했어요.","Could not remove."))
+        vm.deleteDog("g","d"){results+=it?.korean};runCurrent()
         assertEquals(listOf<String?>("삭제하지 못했어요."),results)
         // Error first, server list second: the screen-wide error leaves with the snapshot that confirms the delete.
         repo.events.emit(GroupUpdate(withDogs("e")));runCurrent();assertNull(vm.state.value.error)
         // A cached list that lacks the dog proves nothing about the server.
         repo.events.emit(GroupUpdate(withDogs("d","e")));runCurrent()
         repo.whileDeleting={repo.events.emit(GroupUpdate(withDogs("e"),fromCache=true));delay(10)}
-        vm.deleteDog("g","d"){results+=it};advanceTimeBy(11);runCurrent()
+        vm.deleteDog("g","d"){results+=it?.korean};advanceTimeBy(11);runCurrent()
         assertEquals(listOf<String?>("삭제하지 못했어요.","삭제하지 못했어요."),results)
         vm.stop();runCurrent()
     }

@@ -36,8 +36,8 @@ private fun CareRequest.dayAndTodo(today:String)=listOf(friendlyDay(occurrence_d
 }
 @Composable internal fun CareFeedback(ui:CareInboxState){
     if(ui.syncing)Text(stringResource(R.string.dogs_checking_connection),style=MaterialTheme.typography.bodySmall)
-    ui.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-    ui.message?.let{Text(it,color=MaterialTheme.colorScheme.primary)}
+    ui.error?.let{Text(it.text(),color=MaterialTheme.colorScheme.error)}
+    ui.message?.let{Text(it.text(),color=MaterialTheme.colorScheme.primary)}
     if(ui.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 @Composable internal fun CareHomeRequests(snapshot:GroupSnapshot,ui:CareInboxState,onAll:()->Unit,onSelect:(String)->Unit,onRespond:(CareRequest,Boolean)->Unit){

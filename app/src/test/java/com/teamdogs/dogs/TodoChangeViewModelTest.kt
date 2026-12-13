@@ -45,12 +45,13 @@ class TodoChangeViewModelTest {
         val repo=Fake();val vm=TodoChangeViewModel(repo)
         vm.resolve(snapshot(),request,true){};advanceUntilIdle();assertTrue(repo.decisions.isEmpty())
         vm.resolve(snapshot(true),request,true){};vm.resolve(snapshot(true),request,false){}
-        advanceUntilIdle();assertEquals(listOf(true),repo.decisions);assertEquals("승인했어요. 일정에 반영됐어요.",vm.state.value.message)
+        advanceUntilIdle();assertEquals(listOf(true),repo.decisions);assertEquals("승인했어요. 일정에 반영됐어요.",vm.state.value.message?.text(useEnglish=false))
+        assertEquals("Approved. Schedule updated.",vm.state.value.message?.text(useEnglish=true))
     }}
     @Test fun conflictingApprovalIsReportedAsNotApplied(){runTest(dispatcher){
         val repo=Fake();repo.status="conflict";val vm=TodoChangeViewModel(repo)
         vm.resolve(snapshot(true),request,true){};advanceUntilIdle()
-        assertTrue(vm.state.value.message!!.contains("적용하지 않았어요"));assertFalse(vm.state.value.busy)
+        assertTrue(vm.state.value.message!!.korean.contains("적용하지 않았어요"));assertFalse(vm.state.value.busy)
     }}
     @Test fun firestoreNumericWeekdaysRoundTripAndDoNotChangeCommonTag(){
         val source=todo.copy(repeat_rule=RepeatRule("weekly",listOf(3,1)))

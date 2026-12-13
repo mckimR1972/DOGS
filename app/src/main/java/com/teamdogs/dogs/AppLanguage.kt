@@ -27,6 +27,16 @@ internal object AppLanguage {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getString(LANGUAGE, null) in setOf("ko", "en")
 
+    /**
+     * Only a fresh start is asked to pick a language. Someone already signed in used DOGS before this setting
+     * existed, so they keep Korean (saved now) and can switch in Settings.
+     */
+    fun needsPrompt(context: Context, signedIn: Boolean): Boolean {
+        val saved = hasSelection(context)
+        if (!saved && signedIn) select(context, useEnglish = false)
+        return languagePromptNeeded(saved, signedIn)
+    }
+
     fun load(context: Context) {
         english = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getString(LANGUAGE, "ko") == "en"
@@ -43,6 +53,9 @@ internal object AppLanguage {
         english = useEnglish
     }
 }
+
+/** The language screen appears only when nothing is saved and nobody is signed in yet. */
+internal fun languagePromptNeeded(hasSelection: Boolean, signedIn: Boolean): Boolean = !hasSelection && !signedIn
 
 // For formatters, model validation and notifications outside a Composition.
 internal fun localized(korean: String, english: String): String =
