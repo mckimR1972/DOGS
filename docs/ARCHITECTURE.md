@@ -1,6 +1,6 @@
 # DOGS 코드 구조 안내
 
-앱(`app/`)과 서버 함수(`functions/`)가 어떻게 나뉘고 서로 어떻게 연결되는지 정리한 문서다. 기능 목록은 [README.md](README.md), 데이터 필드는 [GROUP_SCHEMA.md](GROUP_SCHEMA.md), 진행 상황은 [PROJECT_STATUS.md](PROJECT_STATUS.md)를 본다.
+앱(`app/`)과 서버 함수(`functions/`)가 어떻게 나뉘고 서로 어떻게 연결되는지 정리한 문서다. 기능 목록은 [README.md](../README.md), 데이터 필드는 [GROUP_SCHEMA.md](GROUP_SCHEMA.md), 진행 상황은 [PROJECT_STATUS.md](PROJECT_STATUS.md)를 본다.
 
 ## 1. 전체 흐름
 

@@ -1,6 +1,6 @@
 # Firestore 설정
 
-DOGS는 팀에서 합의한 **그룹 기반 데이터 모델**을 사용한다. 상세 필드·권한은 [GROUP_SCHEMA.md](GROUP_SCHEMA.md), 역할 분담은 [BACKEND_CONTRACT.md](BACKEND_CONTRACT.md), 앱 실행은 [README.md](README.md)를 참고한다.
+DOGS는 팀에서 합의한 **그룹 기반 데이터 모델**을 사용한다. 상세 필드·권한은 [GROUP_SCHEMA.md](GROUP_SCHEMA.md), 역할 분담은 [BACKEND_CONTRACT.md](BACKEND_CONTRACT.md), 앱 실행은 [README.md](../README.md)를 참고한다.
 
 ## 프로젝트
 
@@ -147,7 +147,7 @@ SDK 테스트는 별도 이름의 `demo-dogs-onboarding` FirebaseApp만 사용�
 
 ## 인증 웹페이지
 
-2026-11-16 DOGS 디자인의 이메일 인증·비밀번호 재설정 페이지를 Firebase Hosting에 게시했다. Action URL 변경은 Firebase의 `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` 응답으로 적용되지 않아 기존 메일 링크가 유지된다. 배포 주소·테스트·지원 요청 초안은 [auth-web/README.md](auth-web/README.md)를 참고한다.
+2026-11-16 DOGS 디자인의 이메일 인증·비밀번호 재설정 페이지를 Firebase Hosting에 게시했다. Action URL 변경은 Firebase의 `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` 응답으로 적용되지 않아 기존 메일 링크가 유지된다. 배포 주소·테스트·지원 요청 초안은 [auth-web/README.md](../auth-web/README.md)를 참고한다.
 
 ## 공용 사진첩 서버
 
