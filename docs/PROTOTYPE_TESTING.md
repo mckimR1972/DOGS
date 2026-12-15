@@ -1,6 +1,6 @@
 # DOGS 화면 테스트
 
-[README.md](README.md)의 준비 절차를 마친 뒤 Android Studio에서 Debug 앱을 실행한다. 서버 경로와 테스트 명령은 [FIRESTORE_SETUP.md](FIRESTORE_SETUP.md)를 참고한다.
+[README.md](../README.md)의 준비 절차를 마친 뒤 Android Studio에서 Debug 앱을 실행한다. 서버 경로와 테스트 명령은 [FIRESTORE_SETUP.md](FIRESTORE_SETUP.md)를 참고한다.
 
 ## 실제 Google 계정으로 확인
 

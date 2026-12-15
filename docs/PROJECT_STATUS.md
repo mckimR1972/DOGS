@@ -1,6 +1,6 @@
 # DOGS 구현 현황과 남은 작업
 
-기준일: 2026-12-13. 이 날짜의 `dev` 브랜치 코드와 검증 결과를 기준으로 한다. 목표 명세는 [TEAM_SPEC.md](TEAM_SPEC.md), 실행 안내는 [README.md](README.md)를 참고한다.
+기준일: 2026-12-13. 이 날짜의 `dev` 브랜치 코드와 검증 결과를 기준으로 한다. 목표 명세는 [TEAM_SPEC.md](TEAM_SPEC.md), 실행 안내는 [README.md](../README.md)를 참고한다.
 
 ## 1. 현재까지 구현한 기능
 
@@ -39,7 +39,7 @@
 - 요청 응답 시 현재 일정·완료·소속을 다시 검사하므로 늦어진 트리거만 믿고 무효한 요청을 수락하지 않는다.
 - 최신 앱과 규칙을 함께 사용해야 한다. 이전 앱은 ToDo 수정 시 필요한 `updated_by`가 없어 거절될 수 있다.
 
-이메일 인증 링크의 DOGS 전용 웹페이지는 Hosting에 게시돼 있지만 **메일의 Action URL 연결은 미완료**다. `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` 제한 해결 후 새 인증 메일로 확인해야 한다. 현재 기본 Firebase 인증 링크를 사용하는 이메일 인증 자체는 가능하다. [상세 내용](auth-web/README.md)
+이메일 인증 링크의 DOGS 전용 웹페이지는 Hosting에 게시돼 있지만 **메일의 Action URL 연결은 미완료**다. `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` 제한 해결 후 새 인증 메일로 확인해야 한다. 현재 기본 Firebase 인증 링크를 사용하는 이메일 인증 자체는 가능하다. [상세 내용](../auth-web/README.md)
 
 ## 3. 남은 필수 작업과 권장 순서
 
