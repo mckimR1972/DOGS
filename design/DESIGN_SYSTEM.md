@@ -1,6 +1,6 @@
 # DOGS 디자인 방향 · 디자인 시스템 (v0.2)
 
-홈 시안 v0.1: [home-draft.html](home-draft.html) · 토큰: [tokens.json](tokens.json) (primitive → semantic light/dark → component)
+홈 시안 v0.1: `home-draft.html`(저장소에 포함되지 않음) · 토큰: [tokens.json](tokens.json) (primitive → semantic light/dark → component)
 
 ## v0.2 변경 사항
 - 가운뎃점으로 이어 붙인 메타 문구 제거 → 자연어 문장 ("콩이에게 사료 80g", "콩이, 보리와 40분")
